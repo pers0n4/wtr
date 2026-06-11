@@ -1,0 +1,232 @@
+# SPEC: wtr (Worktree Runner)
+
+## Status
+Accepted
+
+## Date
+2026-06-11
+
+## References
+- [ADR-001: Use Rust for the worktree runner](docs/decisions/ADR-001-rust-cli-stack.md)
+
+This spec extends ADR-001. It adds a project config file (`serde` + `toml`),
+which ADR-001 explicitly anticipated ("Configuration support can be added later
+with `serde`, `toml`, and `directories`").
+
+---
+
+## 1. Objective
+
+### What
+A small, single-binary CLI launcher that prepares a git worktree from the
+current repository and runs an arbitrary command inside it, passing the
+command's argv through literally and exiting with the child's exit code.
+
+### Why
+Agent CLIs (`codex`, `claude`, `opencode`, etc.) each handle worktrees
+differently or not at all. `wtr` provides **one consistent worktree policy** for
+any command, independent of the tool being launched.
+
+### Target users
+Developers and agent-tooling users who run multiple isolated agent/dev sessions
+against one repository and want predictable worktree paths, branches, and setup
+without each tool reinventing it.
+
+### v1 Scope
+**Launcher core only.** The full launch lifecycle is in scope:
+
+```
+resolve identifier → resolve path → resolve branch → validate/reuse policy
+  → git worktree add → copy configured files → run setup script → exec command
+  → exit with child exit code
+```
+
+Management commands (`list`, `status`, `clean`) and `wtr tui` are **out of scope**
+for v1 — see [Future](#future-out-of-scope-for-v1).
+
+### Success criteria (acceptance)
+1. `wtr -- codex` creates a detached worktree under `.worktrees/<ULID>` and runs `codex` inside it.
+2. `wtr -n fix-login -- claude --permission-mode bypassPermissions` creates branch `worktree/fix-login`, runs `claude` with `--permission-mode bypassPermissions` passed through **verbatim**.
+3. `wtr` exits with the child command's exact exit code.
+4. Argv after `--` is never reinterpreted, never passed through a shell.
+5. A dirty existing target fails by default; `--allow-dirty` permits reuse.
+6. If `.wtr.toml` declares `copy`/`setup`, files are copied and the setup script runs (in the new worktree) **before** the command; a failing setup aborts before the command runs.
+
+---
+
+## 2. Commands
+
+### Invocation shape
+```
+wtr [worktree options] -- <command> [args...]
+```
+Everything after the first `--` is the child command argv, preserved literally.
+
+### Options
+
+| Flag | Short | Arg | Default | Meaning |
+|------|-------|-----|---------|---------|
+| `--name` | `-n` | `<name>` | — | Logical identifier; validated/sanitized for paths. |
+| `--root` | | `<dir>` | `.worktrees` | Parent directory for worktrees (relative to invocation cwd). |
+| `--path` | | `<path>` | derived | Exact worktree path override. Stays separate from the identifier. |
+| `--branch` | | `<ref>` | derived | Explicit branch name. Overrides the derived `worktree/<id>`. |
+| `--base` | | `<ref>` | current `HEAD` | Base ref for a newly created branch. |
+| `--detached` | | — | off | Force a detached worktree even when a name is present. |
+| `--allow-dirty` | | — | off | Permit reuse of a dirty matching worktree. |
+| `--copy` | | `<glob>` | — | Extra path/glob to copy into the new worktree (repeatable; adds to config). |
+| `--no-copy` | | — | off | Skip all configured/flag copies. |
+| `--setup` | | `<cmd>` | config | Override the post-create setup command. |
+| `--no-setup` | | — | off | Skip the post-create setup script. |
+
+### Identifier policy
+- `--name` given → sanitize and use as identifier (reject path separators, `..`, control chars, leading dots; trim/normalize).
+- No `--name` → generate a ULID (time-sortable, path-friendly).
+
+### Path policy
+- Default: `<invocation cwd>/<root>/<identifier>` (root defaults to `.worktrees`).
+- `--path` overrides the full path; identifier is still used for branch naming.
+
+### Branch policy
+- `--name` present, no `--detached` → create/reuse branch `worktree/<identifier>`.
+- `--branch <ref>` → use that branch.
+- No name and no branch → **detached** worktree.
+- `--detached` → force detached even with a name.
+- New branches are created from `--base` (default current `HEAD`).
+
+### Reuse and safety policy (brief, unchanged)
+- Reuse an existing **registered** worktree only if it matches the requested target.
+- Fail on a dirty existing worktree by default; `--allow-dirty` overrides.
+- Fail if the target path exists but is not a matching git worktree.
+- Never remove worktrees implicitly. Preserve unrelated user work.
+
+### Lifecycle (ordered, fail-closed)
+1. Resolve identifier, path, branch, base.
+2. Validate target against reuse/safety policy (abort on violation).
+3. `git worktree add` (with branch/base/detached as resolved).
+4. Copy configured `copy` entries (+ `--copy`) from the **source** worktree into the new worktree. Skipped by `--no-copy`.
+5. Run the setup script with `current_dir` = new worktree, inheriting env. Skipped by `--no-setup`. **Non-zero exit aborts before the command runs.**
+6. Exec the command with `current_dir` = new worktree, argv passed literally.
+7. Exit with the child's exit code.
+
+### Config file: `.wtr.toml`
+Discovered at the git repository root of the invocation cwd. All fields optional.
+```toml
+# Paths/globs copied from the source worktree into each new worktree.
+copy = [".env", ".env.local", "config/secrets.local.yml"]
+
+# Command run inside the new worktree after copy, before the launched command.
+# Runs via the resolved path with current_dir = new worktree.
+setup = "scripts/wtr-setup.sh"
+```
+Missing file → no copy, no setup. Flags layer on top: `--copy` appends to
+`copy`; `--setup` replaces `setup`; `--no-copy`/`--no-setup` disable each.
+
+### Exit codes
+- Success path: the **child command's** exit code, propagated exactly.
+- `wtr` pre-launch errors (usage, git failure, dirty target, failed copy, failed setup): non-zero `wtr` error codes, distinct from a successful launch. Setup/copy failures never run the child.
+
+---
+
+## 3. Project Structure
+
+```
+wtr/
+├── Cargo.toml
+├── SPEC.md
+├── README.md                  (symlink/pointer to docs)
+├── docs/
+│   ├── README.md
+│   └── decisions/ADR-001-rust-cli-stack.md
+├── src/
+│   ├── main.rs                # entry: parse → dispatch → map error → exit code
+│   ├── cli.rs                 # clap derive structs + argv-after-`--` capture
+│   ├── config.rs              # .wtr.toml discovery + load (serde/toml)
+│   ├── identifier.rs          # name validation/sanitization + ULID generation
+│   ├── worktree.rs            # path/branch/base resolution + reuse/dirty policy
+│   ├── git.rs                 # thin wrapper over the installed `git` CLI
+│   ├── prepare.rs             # copy files + run setup script
+│   ├── run.rs                 # lifecycle orchestration + child exec
+│   └── error.rs               # thiserror error types
+└── tests/
+    ├── launch.rs              # core launch + argv passthrough + exit code
+    ├── identifier.rs          # name/ULID/path policy
+    ├── reuse.rs               # reuse/dirty/non-worktree-path policy
+    └── prepare.rs             # copy + setup script behavior
+```
+
+- Keep all git execution behind `git.rs` so an alternate backend (e.g. `git2`)
+  could be evaluated later (ADR-001 consequence).
+- `Cargo.toml` deps extend ADR-001 with `serde` (derive) + `toml` for config.
+
+---
+
+## 4. Code Style
+
+- **Argv is sacred.** Child command is a literal `Vec<OsString>`, never a shell
+  string, never reconstructed. Use `clap`'s trailing-vararg capture.
+- **Explicit process control.** `std::process::Command` with explicit
+  `current_dir` for every git call and the child. No implicit cwd.
+- **Git through the CLI.** Shell out to the installed `git`; no libgit2 in v1.
+- **Errors:** `thiserror` typed errors in library modules; `anyhow` only at the
+  `main.rs` boundary for context + exit-code mapping. No `unwrap`/`expect` on
+  fallible runtime paths.
+- **Fail closed.** On any ambiguity (dirty, path-exists-not-worktree, failed
+  copy/setup), abort before launching the child.
+- Standard `rustfmt` + `clippy` clean. Match Rust idioms; keep modules small and
+  single-purpose. No speculative abstraction beyond the listed modules.
+
+---
+
+## 5. Testing Strategy
+
+Integration-first, against **real** temporary git repositories (`assert_fs` /
+`tempfile`), driving the built binary (`assert_cmd`) and asserting on output
+(`predicates`) and on actual `git worktree list` state.
+
+### Must-cover matrix
+- **Argv passthrough:** child args that look like flags survive verbatim
+  (e.g. `wtr -n x -- claude --permission-mode bypassPermissions`).
+- **Exit code:** child exit `0`, `1`, and an arbitrary non-zero are propagated exactly.
+- **Identifier:** `--name` sanitization (reject `/`, `..`, control chars); ULID generated when no name; ULIDs sort by creation time.
+- **Path/branch:** default `.worktrees/<id>`; `--root`; `--path` override; derived `worktree/<id>` branch; `--branch`; `--base`; `--detached` (incl. forcing detached with a name present).
+- **Reuse/safety:** reuse a matching worktree; dirty target fails; `--allow-dirty` reuses; path-exists-but-not-a-worktree fails.
+- **Prepare:** `copy` entries land in the new worktree; `--copy` appends; `--no-copy` skips; setup script runs with cwd = new worktree; **failing setup aborts and the child never runs**; `--no-setup` skips.
+
+### Verification gate
+A change is done only when: `cargo test` green, `cargo clippy` clean,
+`cargo fmt --check` clean, and the acceptance criteria in §1 demonstrably pass.
+
+---
+
+## 6. Boundaries
+
+### Always
+- Pass child argv through literally; exec via `std::process::Command`, never a shell.
+- Set `current_dir` explicitly for git calls and the child.
+- Use the installed `git` CLI (honor user config, hooks, credentials).
+- Fail closed on dirty / conflicting / non-worktree targets.
+- Propagate the child's exit code exactly.
+- Validate and sanitize `--name` before using it in a path or branch.
+- Run copy + setup **before** the child; abort the launch if either fails.
+
+### Ask first
+- Removing or cleaning any worktree (no implicit removal in v1; cleanup deferred).
+- Overwriting a path that exists and is not a matching git worktree.
+- Any `--force`-style git operation.
+
+### Never
+- Reconstruct the child command through a shell string.
+- Reimplement git worktree internals (no libgit2 in v1).
+- Remove or mutate unrelated user work, or the source worktree's tree/index
+  (beyond creating the new worktree/branch).
+- Copy files outside the configured `copy` list + `--copy` flags.
+- Be specific to Codex, Claude, or any single agent tool.
+
+---
+
+## Future (out of scope for v1)
+- `wtr list` / `wtr list --json`, `wtr status`, `wtr clean`.
+- `--remove-on-exit` (remove only a clean worktree created by this invocation).
+- `wtr tui` (Ratatui dashboard) after `list`/`status`/`clean` data contracts stabilize.
+- `git2` backend evaluation behind the `git.rs` wrapper.
+- Global/user config via `directories`.

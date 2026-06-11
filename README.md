@@ -89,9 +89,10 @@ copy = [".env", ".env.local"]
 setup = "scripts/wtr-setup.sh"
 ```
 
-Lifecycle: **create/reuse → copy → setup → run**. The setup command runs with the
-new worktree as its working directory (whitespace-split argv, no shell); a
-failing copy or setup aborts before the command runs.
+Lifecycle: **create/reuse → copy → setup → run**. The setup command runs via
+`sh -c` with the new worktree as its working directory (so pipes, `&&`,
+redirection, and `$VARS` work); a failing copy or setup aborts before the
+command runs.
 
 > **Trust.** `setup` and `copy` are driven by `.wtr.toml` inside the repository,
 > so running `wtr` there executes that repo's setup command — much like a

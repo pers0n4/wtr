@@ -186,6 +186,27 @@ fn failing_setup_aborts_before_child_runs() {
 }
 
 #[test]
+fn setup_runs_as_a_shell_command() {
+    let repo = init_repo();
+    // Shell-only behavior: redirection. Under plain argv exec, `echo` would just
+    // print "configured > marker.txt" and create no file.
+    repo.child(".wtr.toml")
+        .write_str("setup = \"echo configured > marker.txt\"\n")
+        .unwrap();
+
+    wtr(repo.path())
+        .args(["-n", "x", "--", "true"])
+        .assert()
+        .success();
+
+    let marker = repo.path().join(".worktrees/x/marker.txt");
+    assert_eq!(
+        std::fs::read_to_string(marker).unwrap().trim(),
+        "configured"
+    );
+}
+
+#[test]
 fn successful_setup_runs_in_worktree() {
     let repo = init_repo();
     commit_script(&repo, "setup.sh", "#!/bin/sh\ntouch setup-ran\n");

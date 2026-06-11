@@ -113,7 +113,7 @@ Everything after the first `--` is the child command argv, preserved literally.
 2. Validate target against reuse/safety policy (abort on violation).
 3. `git worktree add` (with branch/base/detached as resolved).
 4. Copy configured `copy` entries (+ `--copy`) from the **source** worktree into the new worktree. Skipped by `--no-copy`.
-5. Run the setup script with `current_dir` = new worktree, inheriting env. Skipped by `--no-setup`. **Non-zero exit aborts before the command runs.**
+5. Run the setup command via `sh -c` with `current_dir` = new worktree, inheriting env. Skipped by `--no-setup`. **Non-zero exit aborts before the command runs.**
 6. Exec the command with `current_dir` = new worktree, argv passed literally.
 7. Exit with the child's exit code.
 
@@ -123,9 +123,9 @@ Discovered at the git repository root of the invocation cwd. All fields optional
 # Paths/globs copied from the source worktree into each new worktree.
 copy = [".env", ".env.local", "config/secrets.local.yml"]
 
-# Command run inside the new worktree after copy, before the launched command.
-# Runs via the resolved path with current_dir = new worktree.
-setup = "scripts/wtr-setup.sh"
+# Shell command run inside the new worktree after copy, before the launched
+# command (via `sh -c`, so pipes, `&&`, redirection, and $VARS work).
+setup = "pnpm install && cp .env.example .env"
 ```
 Missing file → no copy, no setup. Flags layer on top: `--copy` appends to
 `copy`; `--setup` replaces `setup`; `--no-copy`/`--no-setup` disable each.

@@ -66,14 +66,13 @@ fn copy_files(source_root: &Path, worktree: &Path, patterns: &[String]) -> Resul
     Ok(())
 }
 
-/// Run `cmd` (whitespace-split into argv, no shell) with `worktree` as the
-/// working directory. A non-zero exit aborts before the child command runs.
+/// Run `cmd` as a shell command (`sh -c`) with `worktree` as the working
+/// directory, so it can use pipes, `&&`, redirection, and variable expansion.
+/// A non-zero exit aborts before the child command runs.
 fn run_setup(worktree: &Path, cmd: &str) -> Result<()> {
-    let mut parts = cmd.split_whitespace();
-    let program = parts.next().context("setup command is empty")?;
-
-    let status = Command::new(program)
-        .args(parts)
+    let status = Command::new("sh")
+        .arg("-c")
+        .arg(cmd)
         .current_dir(worktree)
         .status()
         .with_context(|| format!("failed to run setup command {cmd:?}"))?;

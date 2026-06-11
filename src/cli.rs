@@ -36,6 +36,22 @@ pub struct Cli {
     #[arg(long)]
     pub allow_dirty: bool,
 
+    /// Extra path/glob to copy into the new worktree (repeatable; adds to config).
+    #[arg(long)]
+    pub copy: Vec<String>,
+
+    /// Skip all configured and flag copies.
+    #[arg(long)]
+    pub no_copy: bool,
+
+    /// Override the post-create setup command.
+    #[arg(long)]
+    pub setup: Option<String>,
+
+    /// Skip the post-create setup command.
+    #[arg(long)]
+    pub no_setup: bool,
+
     /// Command and arguments to run inside the worktree (everything after `--`).
     ///
     /// Captured literally — flags here belong to the child, not to `wtr`.

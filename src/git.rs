@@ -57,6 +57,20 @@ fn parse_worktree_list(s: &str) -> Vec<WorktreeEntry> {
     entries
 }
 
+/// The top-level directory of the repository containing `cwd`.
+pub fn repo_root(cwd: &Path) -> Result<PathBuf> {
+    let out = Command::new("git")
+        .current_dir(cwd)
+        .args(["rev-parse", "--show-toplevel"])
+        .output()
+        .context("failed to spawn git")?;
+    if !out.status.success() {
+        bail!("not inside a git repository");
+    }
+    let s = String::from_utf8(out.stdout).context("git output was not UTF-8")?;
+    Ok(PathBuf::from(s.trim()))
+}
+
 /// Whether the worktree at `worktree_path` has uncommitted changes (tracked or
 /// untracked).
 pub fn is_dirty(worktree_path: &Path) -> Result<bool> {

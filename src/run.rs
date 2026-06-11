@@ -7,7 +7,7 @@ use std::process::Command;
 
 use crate::cli::Cli;
 use crate::worktree::Plan;
-use crate::{git, identifier, worktree};
+use crate::{config, git, identifier, prepare, worktree};
 
 /// What to do about the resolved target path.
 enum Action {
@@ -46,6 +46,22 @@ pub fn launch(cli: &Cli) -> Result<i32> {
         Action::Create => git::worktree_add(&cwd, &plan)?,
         Action::Reuse => {}
     }
+
+    let repo_root = git::repo_root(&cwd)?;
+    let cfg = config::load(&repo_root)?;
+    let copy = if cli.no_copy {
+        Vec::new()
+    } else {
+        let mut v = cfg.copy.clone();
+        v.extend(cli.copy.iter().cloned());
+        v
+    };
+    let setup = if cli.no_setup {
+        None
+    } else {
+        cli.setup.as_deref().or(cfg.setup.as_deref())
+    };
+    prepare::prepare(&repo_root, &plan.path, &copy, setup)?;
 
     let status = Command::new(program)
         .args(args)

@@ -1,0 +1,124 @@
+//! Phase 4 — prepare: `.wtr.toml`-driven file copy and post-create setup.
+//! Lifecycle is create -> copy -> setup -> exec, fail-closed on setup failure.
+
+mod common;
+
+use assert_cmd::Command;
+use assert_fs::prelude::*;
+use common::{git, init_repo};
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+
+/// Commit an executable script into the repo so it appears in worktree checkouts.
+fn commit_script(repo: &assert_fs::TempDir, name: &str, body: &str) {
+    let f = repo.child(name);
+    f.write_str(body).unwrap();
+    std::fs::set_permissions(f.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+    git(repo.path(), &["add", name]);
+    git(repo.path(), &["commit", "-qm", "script"]);
+}
+
+fn wtr(repo: &Path) -> Command {
+    let mut c = Command::cargo_bin("wtr").unwrap();
+    c.current_dir(repo);
+    c
+}
+
+#[test]
+fn copies_files_listed_in_config() {
+    let repo = init_repo();
+    repo.child(".wtr.toml")
+        .write_str("copy = [\".env\"]\n")
+        .unwrap();
+    repo.child(".env").write_str("SECRET=1\n").unwrap();
+
+    wtr(repo.path())
+        .args(["-n", "x", "--", "true"])
+        .assert()
+        .success();
+
+    let copied = repo.path().join(".worktrees/x/.env");
+    assert_eq!(std::fs::read_to_string(copied).unwrap(), "SECRET=1\n");
+}
+
+#[test]
+fn copy_flag_appends_and_no_copy_skips() {
+    let repo = init_repo();
+    repo.child(".wtr.toml")
+        .write_str("copy = [\".env\"]\n")
+        .unwrap();
+    repo.child(".env").write_str("E\n").unwrap();
+    repo.child("extra.txt").write_str("X\n").unwrap();
+
+    wtr(repo.path())
+        .args(["-n", "a", "--copy", "extra.txt", "--", "true"])
+        .assert()
+        .success();
+    assert!(repo.path().join(".worktrees/a/.env").exists());
+    assert!(repo.path().join(".worktrees/a/extra.txt").exists());
+
+    wtr(repo.path())
+        .args(["-n", "b", "--no-copy", "--", "true"])
+        .assert()
+        .success();
+    assert!(!repo.path().join(".worktrees/b/.env").exists());
+}
+
+#[test]
+fn failing_setup_aborts_before_child_runs() {
+    let repo = init_repo();
+    commit_script(&repo, "setup.sh", "#!/bin/sh\nexit 1\n");
+    repo.child(".wtr.toml")
+        .write_str("setup = \"./setup.sh\"\n")
+        .unwrap();
+    let out = repo.child("rec.out");
+
+    wtr(repo.path())
+        .env("REC_OUT", out.path())
+        .args(["-n", "x", "--", "sh", "record.sh", "marker"])
+        .assert()
+        .failure();
+
+    assert!(!out.path().exists(), "child must not run when setup fails");
+}
+
+#[test]
+fn successful_setup_runs_in_worktree() {
+    let repo = init_repo();
+    commit_script(&repo, "setup.sh", "#!/bin/sh\ntouch setup-ran\n");
+    repo.child(".wtr.toml")
+        .write_str("setup = \"./setup.sh\"\n")
+        .unwrap();
+
+    wtr(repo.path())
+        .args(["-n", "x", "--", "true"])
+        .assert()
+        .success();
+    assert!(repo.path().join(".worktrees/x/setup-ran").exists());
+}
+
+#[test]
+fn no_setup_skips_configured_setup() {
+    let repo = init_repo();
+    commit_script(&repo, "setup.sh", "#!/bin/sh\nexit 1\n");
+    repo.child(".wtr.toml")
+        .write_str("setup = \"./setup.sh\"\n")
+        .unwrap();
+
+    wtr(repo.path())
+        .args(["-n", "x", "--no-setup", "--", "true"])
+        .assert()
+        .success();
+}
+
+#[test]
+fn setup_flag_overrides_config() {
+    let repo = init_repo();
+    commit_script(&repo, "ok.sh", "#!/bin/sh\ntouch ran\n");
+
+    wtr(repo.path())
+        .args(["-n", "x", "--setup", "./ok.sh", "--", "true"])
+        .assert()
+        .success();
+    assert!(repo.path().join(".worktrees/x/ran").exists());
+}

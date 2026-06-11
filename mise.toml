@@ -1,0 +1,31 @@
+# mise tool + task config for wtr
+# Install everything: `mise install`
+
+[tools]
+rust = { version = "latest", components = "rustfmt,clippy" }
+lefthook = "latest"
+cocogitto = "latest"
+
+[tasks.setup]
+description = "Install git hooks (lefthook)"
+run = "lefthook install"
+
+[tasks.build]
+description = "Build the wtr binary"
+run = "cargo build"
+
+[tasks.test]
+description = "Run the integration + unit test suite"
+run = "cargo test"
+
+[tasks.lint]
+description = "Clippy with warnings denied"
+run = "cargo clippy --all-targets -- -D warnings"
+
+[tasks.fmt]
+description = "Check formatting"
+run = "cargo fmt --check"
+
+[tasks.check]
+description = "Full gate: fmt + lint + test"
+depends = ["fmt", "lint", "test"]

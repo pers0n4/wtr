@@ -1,0 +1,17 @@
+# Git hooks for wtr — https://lefthook.dev
+# Install: `mise run setup` (or `lefthook install`)
+
+pre-commit:
+  parallel: true
+  commands:
+    fmt:
+      glob: "*.rs"
+      run: cargo fmt --check
+    clippy:
+      glob: "*.rs"
+      run: cargo clippy --all-targets -- -D warnings
+
+commit-msg:
+  commands:
+    conventional-commit:
+      run: cog verify --file {1}

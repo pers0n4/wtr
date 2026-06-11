@@ -1,0 +1,9 @@
+# cocogitto config — https://docs.cocogitto.io
+# Conventional Commits enforcement + changelog generation.
+
+from_latest_tag = false
+ignore_merge_commits = true
+
+[changelog]
+path = "CHANGELOG.md"
+authors = []

@@ -37,7 +37,7 @@ Use the following initial stack:
 clap = { version = "4", features = ["derive"] }
 anyhow = "1"
 thiserror = "2"
-ulid = "1"
+rand = "0.10"
 
 [dev-dependencies]
 assert_cmd = "2"
@@ -68,8 +68,11 @@ behavior aligned with the user's git configuration, credentials, hooks, and
 platform-specific git behavior. It also avoids introducing libgit2 differences
 before there is evidence they are needed.
 
-ULID is used for generated identifiers because it is time-sortable,
-path-friendly, and short enough for repeated CLI use.
+Generated identifiers are short custom base36 keys (a fixed-width millisecond
+timestamp plus a `rand`-sourced suffix) rather than ULIDs. They keep the
+time-sortable, path-friendly properties ULID offered, but at 12 characters
+instead of 26 — worktree directory names are repeated on the CLI, so length
+matters and the collision scope is just one repository.
 
 ## Alternatives Considered
 

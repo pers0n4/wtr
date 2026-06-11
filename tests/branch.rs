@@ -116,6 +116,29 @@ fn reuses_an_existing_branch_for_a_new_worktree() {
 }
 
 #[test]
+fn branch_already_checked_out_elsewhere_fails() {
+    let repo = init_repo();
+    wtr(repo.path(), &["-n", "x"]).assert().success(); // worktree/x at .worktrees/x
+
+    // Same branch requested at a different path — git refuses to check a branch
+    // out twice; wtr must surface that as a failure, not silently misbehave.
+    wtr(repo.path(), &["-n", "x", "--path", "other"])
+        .assert()
+        .failure();
+}
+
+#[test]
+fn base_is_ignored_with_a_warning_when_branch_exists() {
+    let repo = init_repo();
+    git(repo.path(), &["branch", "worktree/x"]);
+
+    wtr(repo.path(), &["-n", "x", "--base", "main"])
+        .assert()
+        .success()
+        .stderr(predicates::str::contains("--base is ignored"));
+}
+
+#[test]
 fn generated_id_is_prefixed_with_slugified_project_name() {
     // A repo directory whose name needs slugifying (space, dot, uppercase).
     let tmp = assert_fs::TempDir::new().unwrap();

@@ -98,6 +98,9 @@ pub fn worktree_add(repo_cwd: &Path, plan: &Plan) -> Result<()> {
 
     match &plan.branch {
         Some(branch) if branch_exists(repo_cwd, branch)? => {
+            if plan.base.is_some() {
+                eprintln!("wtr: branch {branch} already exists; --base is ignored");
+            }
             cmd.arg(&plan.path).arg(branch);
         }
         Some(branch) => {

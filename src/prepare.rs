@@ -47,13 +47,12 @@ fn copy_files(source_root: &Path, worktree: &Path, patterns: &[String]) -> Resul
 
             let src = std::fs::canonicalize(&src)
                 .with_context(|| format!("resolving {}", src.display()))?;
-            if !src.starts_with(&root) {
-                bail!(
+            let rel = src.strip_prefix(&root).map_err(|_| {
+                anyhow::anyhow!(
                     "copy pattern {pat:?} matches {} outside the repository",
                     src.display()
-                );
-            }
-            let rel = src.strip_prefix(&root).expect("src is under root");
+                )
+            })?;
 
             let dest = worktree.join(rel);
             if let Some(parent) = dest.parent() {

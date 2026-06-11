@@ -140,6 +140,34 @@ fn copy_pattern_escaping_the_repo_is_rejected() {
 }
 
 #[test]
+fn copy_following_a_symlink_outside_the_repo_is_rejected() {
+    let tmp = assert_fs::TempDir::new().unwrap();
+    tmp.child("secret.txt").write_str("S\n").unwrap();
+
+    let repo = tmp.child("repo");
+    repo.create_dir_all().unwrap();
+    let p = repo.path();
+    git(p, &["init", "-q", "-b", "main"]);
+    git(p, &["config", "user.email", "t@example.com"]);
+    git(p, &["config", "user.name", "Test"]);
+    // A committed symlink inside the repo pointing at a file outside it.
+    std::os::unix::fs::symlink("../secret.txt", p.join("link")).unwrap();
+    repo.child(".wtr.toml")
+        .write_str("copy = [\"link\"]\n")
+        .unwrap();
+    git(p, &["add", "."]);
+    git(p, &["commit", "-qm", "init"]);
+
+    Command::cargo_bin("wtr")
+        .unwrap()
+        .current_dir(p)
+        .args(["-n", "x", "--", "true"])
+        .assert()
+        .failure();
+    assert!(!p.join(".worktrees/x/link").exists());
+}
+
+#[test]
 fn failing_setup_aborts_before_child_runs() {
     let repo = init_repo();
     commit_script(&repo, "setup.sh", "#!/bin/sh\nexit 1\n");

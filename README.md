@@ -1,0 +1,87 @@
+# wtr — Worktree Runner
+
+`wtr` prepares a git worktree and runs any command inside it, passing the
+command's arguments through untouched and exiting with its exit code. It gives
+agent and developer tools (Codex, Claude, opencode, …) one consistent worktree
+policy instead of each reinventing its own.
+
+```bash
+wtr -- codex
+wtr -n fix-auth -- claude --permission-mode bypassPermissions
+wtr --root .. --branch feature/search -- codex
+wtr --detached -- opencode
+```
+
+Everything after `--` belongs to the child command and is preserved literally.
+
+## Install
+
+Build from source (requires a recent Rust toolchain; this repo pins one via
+[mise](https://mise.dev)):
+
+```bash
+mise install          # Rust toolchain + git hooks tools
+cargo install --path . # installs `wtr` into ~/.cargo/bin
+```
+
+Or just `cargo build --release` and use `target/release/wtr`.
+
+## Usage
+
+```
+wtr [options] -- <command> [args...]
+```
+
+| Option | Description |
+|--------|-------------|
+| `-n, --name <name>` | Logical name; used as the identifier and `worktree/<name>` branch. |
+| `--root <dir>` | Parent directory for the worktree (default `.worktrees`). |
+| `--path <path>` | Exact worktree path, overriding `<root>/<id>`. |
+| `--branch <ref>` | Branch to create, overriding the derived `worktree/<id>`. |
+| `--base <ref>` | Base ref for a new branch (default current `HEAD`). |
+| `--detached` | Force a detached worktree even with a name. |
+| `--allow-dirty` | Reuse a matching worktree that has uncommitted changes. |
+| `--copy <glob>` | Extra path/glob to copy into the worktree (repeatable). |
+| `--no-copy` | Skip all configured and flag copies. |
+| `--setup <cmd>` | Override the post-create setup command. |
+| `--no-setup` | Skip the post-create setup command. |
+
+### Identifier and branch
+
+- With `--name`, the worktree is `.worktrees/<name>` on branch `worktree/<name>`.
+- Without `--name`, the identifier is `<project>-<id>` (the repository's slugified
+  basename plus a short time-sortable key, e.g. `wtr-0mq911v7nydf`), and the
+  worktree is detached.
+- `--branch` overrides the branch; `--detached` forces detached; `--base` chooses
+  what a new branch is created from.
+
+### Reuse and safety
+
+- A matching, clean worktree is reused. A dirty one fails unless `--allow-dirty`.
+- A path that exists but is not a matching worktree fails. Worktrees are never
+  removed implicitly.
+
+## Configuration: `.wtr.toml`
+
+Optional, read from the repository root. Both fields are optional.
+
+```toml
+# Untracked files copied from the main worktree into each new worktree.
+copy = [".env", ".env.local"]
+
+# Command run inside the new worktree after copy, before the launched command.
+setup = "scripts/wtr-setup.sh"
+```
+
+Lifecycle: **create/reuse → copy → setup → run**. The setup command runs with the
+new worktree as its working directory (whitespace-split argv, no shell); a
+failing copy or setup aborts before the command runs.
+
+## Exit codes
+
+Following the `env`/`timeout` convention:
+
+- the child's exit code is propagated exactly (`128 + signo` on signal death);
+- `125` — wtr failed around launch (git error, dirty target, bad name, setup failure);
+- `126` — the child was found but is not executable;
+- `127` — the child could not be found.

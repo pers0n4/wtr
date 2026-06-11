@@ -22,7 +22,7 @@ fn main() {
         Ok(code) => std::process::exit(code),
         Err(e) => {
             eprintln!("wtr: {e:#}");
-            std::process::exit(1);
+            std::process::exit(error::WTR_ERROR);
         }
     }
 }

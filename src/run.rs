@@ -7,7 +7,7 @@ use std::process::Command;
 
 use crate::cli::Cli;
 use crate::worktree::Plan;
-use crate::{config, git, identifier, prepare, worktree};
+use crate::{config, error, git, identifier, prepare, worktree};
 
 /// What to do about the resolved target path.
 enum Action {
@@ -67,13 +67,35 @@ pub fn launch(cli: &Cli) -> Result<i32> {
     };
     prepare::prepare(&repo_root, &plan.path, &copy, setup)?;
 
-    let status = Command::new(program)
+    let status = match Command::new(program)
         .args(args)
         .current_dir(&plan.path)
         .status()
-        .with_context(|| format!("failed to launch {}", program.to_string_lossy()))?;
+    {
+        Ok(status) => status,
+        Err(e) => {
+            eprintln!("wtr: failed to launch {}: {e}", program.to_string_lossy());
+            return Ok(error::spawn_exit_code(e.kind()));
+        }
+    };
 
-    Ok(status.code().unwrap_or(1))
+    Ok(exit_code(status))
+}
+
+/// The exit code to propagate for a finished child: its own code, or
+/// `128 + signal` when it was terminated by a signal (the shell convention).
+fn exit_code(status: std::process::ExitStatus) -> i32 {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        status
+            .code()
+            .unwrap_or_else(|| 128 + status.signal().unwrap_or(0))
+    }
+    #[cfg(not(unix))]
+    {
+        status.code().unwrap_or(error::WTR_ERROR)
+    }
 }
 
 /// Decide whether to create the worktree or reuse an existing one, failing

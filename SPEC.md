@@ -131,8 +131,13 @@ Missing file → no copy, no setup. Flags layer on top: `--copy` appends to
 `copy`; `--setup` replaces `setup`; `--no-copy`/`--no-setup` disable each.
 
 ### Exit codes
-- Success path: the **child command's** exit code, propagated exactly.
-- `wtr` pre-launch errors (usage, git failure, dirty target, failed copy, failed setup): non-zero `wtr` error codes, distinct from a successful launch. Setup/copy failures never run the child.
+Following the `env`/`timeout` launcher convention, so a child's code is never
+confused with wtr's own failure:
+- A launched child's exit code is propagated exactly (signal death → `128 + signo`).
+- `125` — wtr failed around launch (usage, git failure, dirty target, invalid
+  name, failed copy, non-zero setup). Setup/copy failures never run the child.
+- `126` — the child command was found but is not executable.
+- `127` — the child command could not be found.
 
 ---
 

@@ -16,15 +16,31 @@ Everything after `--` belongs to the child command and is preserved literally.
 
 ## Install
 
-Build from source (requires a recent Rust toolchain; this repo pins one via
-[mise](https://mise.dev)):
+### Prerequisites
+
+- **Git** — `wtr` drives your installed `git` directly.
+- **Rust toolchain** — edition 2024 (Rust ≥ 1.85).
+
+### Build from source
 
 ```bash
-mise install          # Rust toolchain + git hooks tools
-cargo install --path . # installs `wtr` into ~/.cargo/bin
+git clone <repo-url> && cd wtr
+mise install            # pinned Rust toolchain + git-hook tools (optional)
+cargo build --release   # binary at target/release/wtr
 ```
 
-Or just `cargo build --release` and use `target/release/wtr`.
+### Install the binary
+
+```bash
+# from a local checkout:
+cargo install --path .
+
+# or straight from git:
+cargo install --git <repo-url>
+```
+
+`cargo install` drops `wtr` into `~/.cargo/bin`; make sure that is on your `PATH`.
+Run `wtr --help` to confirm the install.
 
 ## Usage
 

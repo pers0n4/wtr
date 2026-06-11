@@ -18,7 +18,7 @@ use crate::cli::Cli;
 
 fn main() {
     let cli = Cli::parse();
-    match run::launch(&cli.command) {
+    match run::launch(&cli) {
         Ok(code) => std::process::exit(code),
         Err(e) => {
             eprintln!("wtr: {e:#}");

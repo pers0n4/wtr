@@ -8,6 +8,7 @@
 //! ties within the same millisecond, so overall ordering stays time-sortable.
 
 use std::time::{SystemTime, UNIX_EPOCH};
+use thiserror::Error;
 
 const B36: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
 
@@ -48,6 +49,42 @@ fn encode_time(ms: u128) -> String {
     String::from_utf8(buf.to_vec()).expect("base36 is valid ASCII")
 }
 
+/// Reasons a user-supplied `--name` cannot be used as a worktree identifier.
+#[derive(Debug, Error)]
+pub enum NameError {
+    #[error("name must not be empty")]
+    Empty,
+    #[error("name must not contain a path separator: {0:?}")]
+    Separator(String),
+    #[error("name must not contain `..`: {0:?}")]
+    DotDot(String),
+    #[error("name must not start with a dot: {0:?}")]
+    LeadingDot(String),
+    #[error("name must not contain control characters: {0:?}")]
+    Control(String),
+}
+
+/// Validate that `name` is safe to use directly as a path and branch component.
+/// Valid names are accepted as-is; invalid ones are rejected (not rewritten).
+pub fn validate_name(name: &str) -> Result<(), NameError> {
+    if name.is_empty() {
+        return Err(NameError::Empty);
+    }
+    if name.contains('/') || name.contains('\\') {
+        return Err(NameError::Separator(name.to_string()));
+    }
+    if name.contains("..") {
+        return Err(NameError::DotDot(name.to_string()));
+    }
+    if name.starts_with('.') {
+        return Err(NameError::LeadingDot(name.to_string()));
+    }
+    if name.chars().any(char::is_control) {
+        return Err(NameError::Control(name.to_string()));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -79,5 +116,19 @@ mod tests {
     #[test]
     fn generated_ids_are_unique() {
         assert_ne!(generate(), generate());
+    }
+
+    #[test]
+    fn accepts_path_safe_names() {
+        for name in ["fix-login", "NCR-1234", "x", "feature_v2.1"] {
+            assert!(validate_name(name).is_ok(), "{name} should be valid");
+        }
+    }
+
+    #[test]
+    fn rejects_unsafe_names() {
+        for name in ["", "a/b", "a\\b", "..", "../evil", ".hidden", "a\tb"] {
+            assert!(validate_name(name).is_err(), "{name:?} should be rejected");
+        }
     }
 }

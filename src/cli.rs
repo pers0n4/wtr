@@ -2,11 +2,36 @@
 
 use clap::Parser;
 use std::ffi::OsString;
+use std::path::PathBuf;
 
 /// Prepare a git worktree and run a command inside it.
 #[derive(Parser, Debug)]
 #[command(name = "wtr", version, about)]
 pub struct Cli {
+    /// Logical name for the worktree; validated and used as the identifier.
+    #[arg(short = 'n', long)]
+    pub name: Option<String>,
+
+    /// Parent directory for the generated worktree path.
+    #[arg(long, default_value = ".worktrees")]
+    pub root: PathBuf,
+
+    /// Exact worktree path, overriding `<root>/<id>`.
+    #[arg(long)]
+    pub path: Option<PathBuf>,
+
+    /// Branch to create, overriding the derived `worktree/<id>`.
+    #[arg(long)]
+    pub branch: Option<String>,
+
+    /// Base ref for a newly created branch (defaults to current HEAD).
+    #[arg(long)]
+    pub base: Option<String>,
+
+    /// Force a detached worktree even when a name is present.
+    #[arg(long)]
+    pub detached: bool,
+
     /// Command and arguments to run inside the worktree (everything after `--`).
     ///
     /// Captured literally — flags here belong to the child, not to `wtr`.

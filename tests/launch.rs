@@ -1,38 +1,11 @@
-//! Phase 1 — tracer-bullet launch: detached ULID worktree, literal argv
-//! passthrough, exec inside the worktree, exit-code mirror.
+//! Phase 1 — tracer-bullet launch: detached worktree, literal argv passthrough,
+//! exec inside the worktree, exit-code mirror.
+
+mod common;
 
 use assert_cmd::Command;
 use assert_fs::prelude::*;
-use std::path::Path;
-use std::process::Command as StdCommand;
-
-/// Run a git command in `dir`, asserting success.
-fn git(dir: &Path, args: &[&str]) {
-    let status = StdCommand::new("git")
-        .args(args)
-        .current_dir(dir)
-        .status()
-        .unwrap();
-    assert!(status.success(), "git {args:?} failed");
-}
-
-/// A temp git repo with one commit. It carries `record.sh`, a recorder that
-/// writes its cwd then each argv element to `$REC_OUT` and exits 7. Because the
-/// script is committed, it appears in every worktree checkout.
-fn init_repo() -> assert_fs::TempDir {
-    let repo = assert_fs::TempDir::new().unwrap();
-    git(repo.path(), &["init", "-q", "-b", "main"]);
-    git(repo.path(), &["config", "user.email", "t@example.com"]);
-    git(repo.path(), &["config", "user.name", "Test"]);
-    repo.child("record.sh")
-        .write_str(
-            "#!/bin/sh\npwd > \"$REC_OUT\"\nfor a in \"$@\"; do printf '%s\\n' \"$a\" >> \"$REC_OUT\"; done\nexit 7\n",
-        )
-        .unwrap();
-    git(repo.path(), &["add", "."]);
-    git(repo.path(), &["commit", "-qm", "init"]);
-    repo
-}
+use common::init_repo;
 
 #[test]
 fn detached_launch_passes_argv_verbatim_runs_in_worktree_and_mirrors_exit() {

@@ -1,0 +1,120 @@
+//! Phase 2 — named branch launch and path options: branch derivation,
+//! `--branch`/`--base`/`--detached`, `--root`/`--path`, and name validation.
+
+mod common;
+
+use assert_cmd::Command;
+use assert_fs::prelude::*;
+use common::{git, git_stdout, init_repo};
+use std::path::Path;
+
+/// Build a `wtr` invocation rooted at `repo` running `true` as the child.
+fn wtr(repo: &Path, args: &[&str]) -> Command {
+    let mut cmd = Command::cargo_bin("wtr").unwrap();
+    cmd.current_dir(repo);
+    cmd.args(args);
+    cmd.args(["--", "true"]);
+    cmd
+}
+
+fn branch_of(worktree: &Path) -> String {
+    git_stdout(worktree, &["rev-parse", "--abbrev-ref", "HEAD"])
+}
+
+#[test]
+fn named_launch_creates_derived_branch_and_default_path() {
+    let repo = init_repo();
+    wtr(repo.path(), &["-n", "fix-login"]).assert().success();
+
+    let wt = repo.path().join(".worktrees/fix-login");
+    assert!(wt.is_dir(), "default path .worktrees/<name>");
+    assert_eq!(branch_of(&wt), "worktree/fix-login");
+}
+
+#[test]
+fn explicit_branch_overrides_derived_name() {
+    let repo = init_repo();
+    wtr(repo.path(), &["--branch", "feature/x", "-n", "fix-login"])
+        .assert()
+        .success();
+
+    let wt = repo.path().join(".worktrees/fix-login");
+    assert_eq!(branch_of(&wt), "feature/x");
+}
+
+#[test]
+fn detached_forces_detached_even_with_name() {
+    let repo = init_repo();
+    wtr(repo.path(), &["-n", "x", "--detached"])
+        .assert()
+        .success();
+
+    let wt = repo.path().join(".worktrees/x");
+    assert_eq!(branch_of(&wt), "HEAD", "detached worktree has no branch");
+}
+
+#[test]
+fn base_ref_bases_branch_on_given_ref_not_current_head() {
+    let repo = init_repo();
+    let main_sha = git_stdout(repo.path(), &["rev-parse", "HEAD"]);
+
+    // Advance a different branch so the current HEAD differs from main.
+    git(repo.path(), &["checkout", "-q", "-b", "dev"]);
+    repo.child("more.txt").write_str("x").unwrap();
+    git(repo.path(), &["add", "."]);
+    git(repo.path(), &["commit", "-qm", "dev work"]);
+
+    wtr(repo.path(), &["--base", "main", "-n", "x"])
+        .assert()
+        .success();
+
+    let wt = repo.path().join(".worktrees/x");
+    assert_eq!(
+        git_stdout(&wt, &["rev-parse", "HEAD"]),
+        main_sha,
+        "branch based on main, not the current (dev) HEAD"
+    );
+}
+
+#[test]
+fn root_option_changes_parent_directory() {
+    let repo = init_repo();
+    wtr(repo.path(), &["--root", ".branches", "-n", "x"])
+        .assert()
+        .success();
+
+    assert!(repo.path().join(".branches/x").is_dir());
+}
+
+#[test]
+fn path_override_places_worktree_at_exact_path() {
+    let repo = init_repo();
+    wtr(repo.path(), &["--path", "scratch/here", "-n", "x"])
+        .assert()
+        .success();
+
+    let wt = repo.path().join("scratch/here");
+    assert!(wt.is_dir(), "exact path override");
+    assert_eq!(
+        branch_of(&wt),
+        "worktree/x",
+        "identifier still drives branch"
+    );
+}
+
+#[test]
+fn rejects_name_with_path_separator() {
+    let repo = init_repo();
+    wtr(repo.path(), &["-n", "a/b"]).assert().failure();
+    assert!(
+        !repo.path().join(".worktrees").exists(),
+        "no worktree created for an invalid name"
+    );
+}
+
+#[test]
+fn rejects_parent_directory_name() {
+    let repo = init_repo();
+    wtr(repo.path(), &["-n", "../evil"]).assert().failure();
+    assert!(!repo.path().join(".worktrees").exists());
+}

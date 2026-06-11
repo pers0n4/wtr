@@ -32,6 +32,10 @@ pub struct Cli {
     #[arg(long)]
     pub detached: bool,
 
+    /// Reuse a matching worktree even if it has uncommitted changes.
+    #[arg(long)]
+    pub allow_dirty: bool,
+
     /// Command and arguments to run inside the worktree (everything after `--`).
     ///
     /// Captured literally — flags here belong to the child, not to `wtr`.

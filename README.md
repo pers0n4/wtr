@@ -14,6 +14,25 @@ wtr --detached -- opencode
 
 Everything after `--` belongs to the child command and is preserved literally.
 
+## Demo
+
+A `.wtr.toml` declaring what to bring into each worktree:
+
+```toml
+copy = [".env"]
+setup = "git branch --show-current"
+```
+
+Running `wtr` against it — a detached worktree (project-prefixed id), a named
+run on its own `worktree/<name>` branch, `copy` + `setup` priming the worktree,
+and the child's exit code passing straight through:
+
+![wtr preparing git worktrees and running commands inside them](docs/demo.gif)
+
+The full sequence, including `--root`/`--branch`/`--path`, as a still:
+
+![wtr demo final state](docs/demo.png)
+
 ## Install
 
 ### Prerequisites

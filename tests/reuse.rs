@@ -48,6 +48,17 @@ fn dirty_worktree_fails_without_allow_dirty() {
 }
 
 #[test]
+fn reuse_with_branch_mismatch_fails() {
+    let repo = init_repo();
+    wtr(repo.path(), &["-n", "x"]).assert().success(); // branch worktree/x
+
+    // Same path, but a different requested branch must not silently reuse.
+    wtr(repo.path(), &["-n", "x", "--branch", "other"])
+        .assert()
+        .failure();
+}
+
+#[test]
 fn path_that_is_not_a_worktree_fails() {
     let repo = init_repo();
     std::fs::create_dir_all(repo.path().join(".worktrees/x")).unwrap();

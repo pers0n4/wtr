@@ -65,6 +65,51 @@ fn copy_flag_appends_and_no_copy_skips() {
 }
 
 #[test]
+fn copies_glob_matches_preserving_subdirectories() {
+    let repo = init_repo();
+    repo.child(".wtr.toml")
+        .write_str("copy = [\"secrets/*.env\"]\n")
+        .unwrap();
+    repo.child("secrets/a.env").write_str("A\n").unwrap();
+    repo.child("secrets/b.env").write_str("B\n").unwrap();
+    repo.child("secrets/skip.txt").write_str("no\n").unwrap();
+
+    wtr(repo.path())
+        .args(["-n", "x", "--", "true"])
+        .assert()
+        .success();
+
+    let wt = repo.path().join(".worktrees/x");
+    assert_eq!(
+        std::fs::read_to_string(wt.join("secrets/a.env")).unwrap(),
+        "A\n"
+    );
+    assert!(
+        wt.join("secrets/b.env").exists(),
+        "glob matched both .env files"
+    );
+    assert!(
+        !wt.join("secrets/skip.txt").exists(),
+        "glob excluded the non-matching file"
+    );
+}
+
+#[test]
+fn missing_copy_entry_is_skipped() {
+    let repo = init_repo();
+    repo.child(".wtr.toml")
+        .write_str("copy = [\".env\"]\n")
+        .unwrap();
+    // .env intentionally does not exist.
+
+    wtr(repo.path())
+        .args(["-n", "x", "--", "true"])
+        .assert()
+        .success();
+    assert!(!repo.path().join(".worktrees/x/.env").exists());
+}
+
+#[test]
 fn failing_setup_aborts_before_child_runs() {
     let repo = init_repo();
     commit_script(&repo, "setup.sh", "#!/bin/sh\nexit 1\n");

@@ -23,8 +23,16 @@ pub fn prepare(
 
 /// Copy each glob match (files only) from `source_root` into `worktree`,
 /// preserving the path relative to `source_root`. Patterns that match nothing
-/// are skipped silently — a configured file may legitimately be absent.
+/// are skipped silently — a configured file may legitimately be absent. A match
+/// that resolves outside the repository (e.g. via `..` or a symlink) is rejected,
+/// so a `.wtr.toml` cannot pull files in from elsewhere on the machine.
 fn copy_files(source_root: &Path, worktree: &Path, patterns: &[String]) -> Result<()> {
+    if patterns.is_empty() {
+        return Ok(());
+    }
+    let root = std::fs::canonicalize(source_root)
+        .with_context(|| format!("resolving {}", source_root.display()))?;
+
     for pat in patterns {
         let full = source_root.join(pat);
         let full = full
@@ -36,7 +44,17 @@ fn copy_files(source_root: &Path, worktree: &Path, patterns: &[String]) -> Resul
             if !src.is_file() {
                 continue;
             }
-            let rel = src.strip_prefix(source_root).unwrap_or(&src);
+
+            let src = std::fs::canonicalize(&src)
+                .with_context(|| format!("resolving {}", src.display()))?;
+            if !src.starts_with(&root) {
+                bail!(
+                    "copy pattern {pat:?} matches {} outside the repository",
+                    src.display()
+                );
+            }
+            let rel = src.strip_prefix(&root).expect("src is under root");
+
             let dest = worktree.join(rel);
             if let Some(parent) = dest.parent() {
                 std::fs::create_dir_all(parent)

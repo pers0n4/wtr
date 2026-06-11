@@ -110,6 +110,36 @@ fn missing_copy_entry_is_skipped() {
 }
 
 #[test]
+fn copy_pattern_escaping_the_repo_is_rejected() {
+    let tmp = assert_fs::TempDir::new().unwrap();
+    // A secret living outside the repository.
+    tmp.child("secret.txt").write_str("TOPSECRET\n").unwrap();
+
+    let repo = tmp.child("repo");
+    repo.create_dir_all().unwrap();
+    let p = repo.path();
+    git(p, &["init", "-q", "-b", "main"]);
+    git(p, &["config", "user.email", "t@example.com"]);
+    git(p, &["config", "user.name", "Test"]);
+    repo.child(".wtr.toml")
+        .write_str("copy = [\"../secret.txt\"]\n")
+        .unwrap();
+    repo.child("f.txt").write_str("x").unwrap();
+    git(p, &["add", "."]);
+    git(p, &["commit", "-qm", "init"]);
+
+    // wtr must refuse to copy a file from outside the repository.
+    Command::cargo_bin("wtr")
+        .unwrap()
+        .current_dir(p)
+        .args(["-n", "x", "--", "true"])
+        .assert()
+        .failure();
+    assert!(!p.join(".worktrees/secret.txt").exists());
+    assert!(!p.join(".worktrees/x/secret.txt").exists());
+}
+
+#[test]
 fn failing_setup_aborts_before_child_runs() {
     let repo = init_repo();
     commit_script(&repo, "setup.sh", "#!/bin/sh\nexit 1\n");

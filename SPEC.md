@@ -130,6 +130,15 @@ setup = "scripts/wtr-setup.sh"
 Missing file → no copy, no setup. Flags layer on top: `--copy` appends to
 `copy`; `--setup` replaces `setup`; `--no-copy`/`--no-setup` disable each.
 
+**Trust.** `setup` runs a command and `copy` reads files, both directed by a
+file that lives in the repository. Running `wtr` in a repository therefore
+executes that repository's `setup` command — like a `Makefile` or an npm
+`postinstall`. v1 has no trust gate (unlike `direnv allow` / `mise trust`), so
+only run `wtr` in repositories you trust, or pass `--no-setup`/`--no-copy`.
+`copy` matches are confined to the repository: a pattern resolving outside it
+(via `..` or a symlink) is rejected. A trust mechanism is a candidate for a
+later version.
+
 ### Exit codes
 Following the `env`/`timeout` launcher convention, so a child's code is never
 confused with wtr's own failure:
@@ -222,6 +231,7 @@ A change is done only when: `cargo test` green, `cargo clippy` clean,
 - Propagate the child's exit code exactly.
 - Validate and sanitize `--name` before using it in a path or branch.
 - Run copy + setup **before** the child; abort the launch if either fails.
+- Confine `copy` matches to the repository; reject any that resolve outside it.
 
 ### Ask first
 - Removing or cleaning any worktree (no implicit removal in v1; cleanup deferred).

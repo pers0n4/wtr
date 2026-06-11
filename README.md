@@ -77,6 +77,12 @@ Lifecycle: **create/reuse → copy → setup → run**. The setup command runs w
 new worktree as its working directory (whitespace-split argv, no shell); a
 failing copy or setup aborts before the command runs.
 
+> **Trust.** `setup` and `copy` are driven by `.wtr.toml` inside the repository,
+> so running `wtr` there executes that repo's setup command — much like a
+> `Makefile` or npm `postinstall`. There is no trust gate yet, so only run `wtr`
+> in repositories you trust, or pass `--no-setup`/`--no-copy`. `copy` cannot
+> reach files outside the repository (`..`/symlink escapes are rejected).
+
 ## Exit codes
 
 Following the `env`/`timeout` convention:

@@ -103,6 +103,19 @@ fn path_override_places_worktree_at_exact_path() {
 }
 
 #[test]
+fn reuses_an_existing_branch_for_a_new_worktree() {
+    let repo = init_repo();
+    // The branch a named launch derives already exists.
+    git(repo.path(), &["branch", "worktree/x"]);
+
+    wtr(repo.path(), &["-n", "x"]).assert().success();
+
+    let wt = repo.path().join(".worktrees/x");
+    assert!(wt.is_dir());
+    assert_eq!(branch_of(&wt), "worktree/x");
+}
+
+#[test]
 fn generated_id_is_prefixed_with_slugified_project_name() {
     // A repo directory whose name needs slugifying (space, dot, uppercase).
     let tmp = assert_fs::TempDir::new().unwrap();

@@ -1,8 +1,7 @@
 //! `wtr` — Worktree Runner.
 //!
 //! Prepares a git worktree and runs an arbitrary command inside it. See
-//! `SPEC.md` for the behavior contract. This is the Phase 0 scaffold; the real
-//! CLI lands in Phase 1 (tracer-bullet launch).
+//! `SPEC.md` for the behavior contract.
 
 mod cli;
 mod config;
@@ -15,11 +14,15 @@ mod worktree;
 
 use clap::Parser;
 
-/// Prepare a git worktree and run a command inside it.
-#[derive(Parser)]
-#[command(name = "wtr", version, about)]
-struct Cli;
+use crate::cli::Cli;
 
 fn main() {
-    Cli::parse();
+    let cli = Cli::parse();
+    match run::launch(&cli.command) {
+        Ok(code) => std::process::exit(code),
+        Err(e) => {
+            eprintln!("wtr: {e:#}");
+            std::process::exit(1);
+        }
+    }
 }

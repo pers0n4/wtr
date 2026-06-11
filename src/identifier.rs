@@ -1,2 +1,9 @@
 //! Identifier policy: name validation/sanitization and ULID generation.
-//! Implemented in Phase 1 (ULID) and Phase 2 (name).
+//! Name handling lands in Phase 2.
+
+use ulid::Ulid;
+
+/// Generate a fresh time-sortable, path-friendly identifier.
+pub fn generate() -> String {
+    Ulid::new().to_string()
+}

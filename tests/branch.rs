@@ -103,6 +103,46 @@ fn path_override_places_worktree_at_exact_path() {
 }
 
 #[test]
+fn generated_id_is_prefixed_with_slugified_project_name() {
+    // A repo directory whose name needs slugifying (space, dot, uppercase).
+    let tmp = assert_fs::TempDir::new().unwrap();
+    let repo = tmp.child("My Cool.Proj");
+    repo.create_dir_all().unwrap();
+    let p = repo.path();
+    git(p, &["init", "-q", "-b", "main"]);
+    git(p, &["config", "user.email", "t@example.com"]);
+    git(p, &["config", "user.name", "Test"]);
+    repo.child("f.txt").write_str("x").unwrap();
+    git(p, &["add", "."]);
+    git(p, &["commit", "-qm", "init"]);
+
+    Command::cargo_bin("wtr")
+        .unwrap()
+        .current_dir(p)
+        .args(["--", "true"])
+        .assert()
+        .success();
+
+    let entry = std::fs::read_dir(p.join(".worktrees"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .file_name()
+        .into_string()
+        .unwrap();
+    assert!(
+        entry.starts_with("my-cool-proj-"),
+        "generated id prefixed with project slug, got {entry}"
+    );
+    assert_eq!(
+        entry.strip_prefix("my-cool-proj-").unwrap().len(),
+        12,
+        "12-char id follows the prefix"
+    );
+}
+
+#[test]
 fn rejects_name_with_path_separator() {
     let repo = init_repo();
     wtr(repo.path(), &["-n", "a/b"]).assert().failure();

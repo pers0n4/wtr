@@ -26,20 +26,25 @@ pub fn launch(cli: &Cli) -> Result<i32> {
         .context("no command given to run")?;
 
     let cwd = std::env::current_dir().context("cannot determine current directory")?;
+    let repo_root = git::repo_root(&cwd)?;
 
     if let Some(name) = &cli.name {
         identifier::validate_name(name)
             .with_context(|| format!("invalid worktree name {name:?}"))?;
     }
 
+    let project = repo_root.file_name().and_then(|s| s.to_str());
     let plan = worktree::resolve(
         &cwd,
-        cli.name.as_deref(),
-        &cli.root,
-        cli.path.clone(),
-        cli.branch.clone(),
-        cli.base.clone(),
-        cli.detached,
+        worktree::Request {
+            name: cli.name.as_deref(),
+            project,
+            root: &cli.root,
+            path: cli.path.clone(),
+            branch: cli.branch.clone(),
+            base: cli.base.clone(),
+            detached: cli.detached,
+        },
     );
 
     match decide(&cwd, &plan, cli.allow_dirty)? {
@@ -47,7 +52,6 @@ pub fn launch(cli: &Cli) -> Result<i32> {
         Action::Reuse => {}
     }
 
-    let repo_root = git::repo_root(&cwd)?;
     let cfg = config::load(&repo_root)?;
     let copy = if cli.no_copy {
         Vec::new()

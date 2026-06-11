@@ -49,6 +49,28 @@ fn encode_time(ms: u128) -> String {
     String::from_utf8(buf.to_vec()).expect("base36 is valid ASCII")
 }
 
+/// Slugify a directory name into a path-safe prefix: lowercased, every
+/// character outside `[a-z0-9-]` turned into `-`, runs of `-` collapsed, and
+/// leading/trailing `-` trimmed. May return an empty string.
+pub fn slug(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut prev_dash = false;
+    for c in s.chars() {
+        let lc = c.to_ascii_lowercase();
+        if lc.is_ascii_alphanumeric() {
+            out.push(lc);
+            prev_dash = false;
+        } else if !prev_dash && !out.is_empty() {
+            out.push('-');
+            prev_dash = true;
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    out
+}
+
 /// Reasons a user-supplied `--name` cannot be used as a worktree identifier.
 #[derive(Debug, Error)]
 pub enum NameError {
@@ -130,5 +152,15 @@ mod tests {
         for name in ["", "a/b", "a\\b", "..", "../evil", ".hidden", "a\tb"] {
             assert!(validate_name(name).is_err(), "{name:?} should be rejected");
         }
+    }
+
+    #[test]
+    fn slugifies_directory_names() {
+        assert_eq!(slug("wtr"), "wtr");
+        assert_eq!(slug("My Cool.Proj"), "my-cool-proj");
+        assert_eq!(slug("a__b!!c"), "a-b-c");
+        assert_eq!(slug("--lead--"), "lead");
+        assert_eq!(slug("keep-dash"), "keep-dash");
+        assert_eq!(slug("..."), "");
     }
 }

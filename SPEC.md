@@ -45,7 +45,7 @@ Management commands (`list`, `status`, `clean`) and `wtr tui` are **out of scope
 for v1 — see [Future](#future-out-of-scope-for-v1).
 
 ### Success criteria (acceptance)
-1. `wtr -- codex` creates a detached worktree under `.worktrees/<id>` and runs `codex` inside it.
+1. `wtr -- codex` creates a detached worktree under `.worktrees/<project>-<id>` and runs `codex` inside it.
 2. `wtr -n fix-login -- claude --permission-mode bypassPermissions` creates branch `worktree/fix-login`, runs `claude` with `--permission-mode bypassPermissions` passed through **verbatim**.
 3. `wtr` exits with the child command's exact exit code.
 4. Argv after `--` is never reinterpreted, never passed through a shell.
@@ -80,10 +80,16 @@ Everything after the first `--` is the child command argv, preserved literally.
 
 ### Identifier policy
 - `--name` given → sanitize and use as identifier (reject path separators, `..`, control chars, leading dots; trim/normalize).
-- No `--name` → generate a short identifier: a fixed-width base36 millisecond
-  timestamp plus a 3-char random suffix (12 chars, e.g. `0mq911v7nydf`). The
-  padded timestamp prefix keeps lexicographic order equal to chronological
-  order; the suffix only breaks same-millisecond ties.
+- No `--name` → generate `<project>-<id>`, where `<project>` is the slugified
+  basename of the repository root and `<id>` is the short key below
+  (e.g. `wtr-0mq911v7nydf`). If the slug is empty, use just `<id>`.
+- `<id>` is a fixed-width base36 millisecond timestamp plus a 3-char random
+  suffix (12 chars). The padded timestamp prefix keeps lexicographic order
+  equal to chronological order; the suffix only breaks same-millisecond ties.
+- `<project>` slug: the repo-root basename, lowercased, with every character
+  outside `[a-z0-9-]` replaced by `-`, then collapsed and trimmed of `-`.
+  The project prefix is contextual only; sorting is still governed by `<id>`,
+  which follows the prefix.
 
 ### Path policy
 - Default: `<invocation cwd>/<root>/<identifier>` (root defaults to `.worktrees`).
@@ -190,7 +196,7 @@ Integration-first, against **real** temporary git repositories (`assert_fs` /
 - **Argv passthrough:** child args that look like flags survive verbatim
   (e.g. `wtr -n x -- claude --permission-mode bypassPermissions`).
 - **Exit code:** child exit `0`, `1`, and an arbitrary non-zero are propagated exactly.
-- **Identifier:** `--name` sanitization (reject `/`, `..`, control chars); short id generated when no name; generated ids are fixed-length and sort lexicographically by creation time.
+- **Identifier:** `--name` sanitization (reject `/`, `..`, control chars); when no name, `<project>-<id>` is generated from the slugified repo-root basename plus the short id; the slug strips unsafe chars; the `<id>` portion is fixed-length and sorts lexicographically by creation time.
 - **Path/branch:** default `.worktrees/<id>`; `--root`; `--path` override; derived `worktree/<id>` branch; `--branch`; `--base`; `--detached` (incl. forcing detached with a name present).
 - **Reuse/safety:** reuse a matching worktree; dirty target fails; `--allow-dirty` reuses; path-exists-but-not-a-worktree fails.
 - **Prepare:** `copy` entries land in the new worktree; `--copy` appends; `--no-copy` skips; setup script runs with cwd = new worktree; **failing setup aborts and the child never runs**; `--no-setup` skips.

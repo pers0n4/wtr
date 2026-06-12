@@ -72,19 +72,32 @@ fn copy_files(
                 std::fs::create_dir_all(parent)
                     .with_context(|| format!("creating {}", parent.display()))?;
             }
-            if dest.exists() {
-                let existing = std::fs::read(&dest)
-                    .with_context(|| format!("reading existing {}", dest.display()))?;
-                let incoming =
-                    std::fs::read(&src).with_context(|| format!("reading {}", src.display()))?;
-                if existing == incoming {
-                    continue;
+            match std::fs::symlink_metadata(&dest) {
+                Ok(meta) if meta.file_type().is_file() => {
+                    let existing = std::fs::read(&dest)
+                        .with_context(|| format!("reading existing {}", dest.display()))?;
+                    let incoming = std::fs::read(&src)
+                        .with_context(|| format!("reading {}", src.display()))?;
+                    if existing == incoming {
+                        continue;
+                    }
+                    bail!(
+                        "refusing to overwrite existing file {} with {}",
+                        dest.display(),
+                        src.display()
+                    );
                 }
-                bail!(
-                    "refusing to overwrite existing file {} with {}",
-                    dest.display(),
-                    src.display()
-                );
+                Ok(_) => {
+                    bail!(
+                        "refusing to overwrite existing non-file {} with {}",
+                        dest.display(),
+                        src.display()
+                    );
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => {
+                    return Err(e).with_context(|| format!("reading {}", dest.display()));
+                }
             }
             std::fs::copy(&src, &dest)
                 .with_context(|| format!("copying {} -> {}", src.display(), dest.display()))?;

@@ -2,8 +2,10 @@
 name = "wtr"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.85"
 description = "Prepare a git worktree and run a command inside it"
-authors = ["Dong-Young Kim"]
+documentation = "https://docs.rs/wtr"
+repository = "https://github.com/pers0n4/wtr"
 license = "MIT OR Apache-2.0"
 
 [dependencies]

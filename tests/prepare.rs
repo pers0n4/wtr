@@ -65,6 +65,57 @@ fn copy_flag_appends_and_no_copy_skips() {
 }
 
 #[test]
+fn copy_does_not_overwrite_changed_file_when_reusing_dirty_worktree() {
+    let repo = init_repo();
+    repo.child(".wtr.toml")
+        .write_str("copy = [\".env\"]\n")
+        .unwrap();
+    repo.child(".env").write_str("SOURCE=1\n").unwrap();
+
+    wtr(repo.path())
+        .args(["-n", "x", "--", "true"])
+        .assert()
+        .success();
+
+    let copied = repo.path().join(".worktrees/x/.env");
+    std::fs::write(&copied, "DIRTY=1\n").unwrap();
+
+    wtr(repo.path())
+        .args(["-n", "x", "--allow-dirty", "--", "true"])
+        .assert()
+        .failure()
+        .stderr(predicates::str::contains("refusing to overwrite"));
+
+    assert_eq!(std::fs::read_to_string(copied).unwrap(), "DIRTY=1\n");
+}
+
+#[test]
+fn copy_globs_ignore_registered_worktree_matches() {
+    let repo = init_repo();
+
+    wtr(repo.path())
+        .args(["-n", "x", "--", "true"])
+        .assert()
+        .success();
+    std::fs::write(repo.path().join(".worktrees/x/runtime.txt"), "runtime\n").unwrap();
+
+    repo.child(".wtr.toml")
+        .write_str("copy = [\".worktrees/**/*.txt\"]\n")
+        .unwrap();
+
+    wtr(repo.path())
+        .args(["-n", "y", "--", "true"])
+        .assert()
+        .success();
+
+    let nested_runtime = repo.path().join(".worktrees/y/.worktrees/x/runtime.txt");
+    assert!(
+        !nested_runtime.exists(),
+        "copy must not use registered worktree contents as sources"
+    );
+}
+
+#[test]
 fn copies_glob_matches_preserving_subdirectories() {
     let repo = init_repo();
     repo.child(".wtr.toml")

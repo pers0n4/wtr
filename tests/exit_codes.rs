@@ -4,7 +4,8 @@
 mod common;
 
 use assert_cmd::Command;
-use common::init_repo;
+use assert_fs::prelude::*;
+use common::{git, init_repo};
 
 #[test]
 fn missing_child_command_exits_127() {
@@ -15,6 +16,26 @@ fn missing_child_command_exits_127() {
         .args(["--", "definitely-not-a-real-command-xyz"])
         .assert()
         .code(127);
+}
+
+#[cfg(unix)]
+#[test]
+fn non_executable_child_exits_126() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = init_repo();
+    let child = repo.child("not-executable.sh");
+    child.write_str("#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(child.path(), std::fs::Permissions::from_mode(0o644)).unwrap();
+    git(repo.path(), &["add", "not-executable.sh"]);
+    git(repo.path(), &["commit", "-qm", "not executable"]);
+
+    Command::cargo_bin("wtr")
+        .unwrap()
+        .current_dir(repo.path())
+        .args(["--", "./not-executable.sh"])
+        .assert()
+        .code(126);
 }
 
 #[test]

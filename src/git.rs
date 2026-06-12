@@ -85,6 +85,20 @@ pub fn is_dirty(worktree_path: &Path) -> Result<bool> {
     Ok(!out.stdout.is_empty())
 }
 
+/// Validate a user-facing local branch name before invoking a mutating git
+/// command. This keeps invalid refs from reaching `git worktree add`.
+pub fn validate_branch(repo_cwd: &Path, branch: &str) -> Result<()> {
+    let out = Command::new("git")
+        .current_dir(repo_cwd)
+        .args(["check-ref-format", "--branch", branch])
+        .output()
+        .context("failed to spawn git")?;
+    if !out.status.success() {
+        bail!("invalid branch {branch:?}");
+    }
+    Ok(())
+}
+
 /// Create the worktree described by `plan`, run from `repo_cwd` so git resolves
 /// the invoking repository. Inherits stdio so git's own output reaches the user.
 ///

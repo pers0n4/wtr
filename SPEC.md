@@ -49,8 +49,11 @@ for v1 — see [Future](#future-out-of-scope-for-v1).
 2. `wtr -n fix-login -- claude --permission-mode bypassPermissions` creates branch `worktree/fix-login`, runs `claude` with `--permission-mode bypassPermissions` passed through **verbatim**.
 3. `wtr` exits with the child command's exact exit code.
 4. Argv after `--` is never reinterpreted, never passed through a shell.
-5. A dirty existing target fails by default; `--allow-dirty` permits reuse.
+5. A dirty existing target fails by default; `--allow-dirty` permits reuse
+   without allowing configured copy steps to overwrite user changes.
 6. If `.wtr.toml` declares `copy`/`setup`, files are copied and the setup script runs (in the new worktree) **before** the command; a failing setup aborts before the command runs.
+7. Configured copy patterns never copy from registered/runtime worktree
+   directories and never copy files outside the source repository.
 
 ---
 
@@ -66,7 +69,7 @@ Everything after the first `--` is the child command argv, preserved literally.
 
 | Flag | Short | Arg | Default | Meaning |
 |------|-------|-----|---------|---------|
-| `--name` | `-n` | `<name>` | — | Logical identifier; validated/sanitized for paths. |
+| `--name` | `-n` | `<name>` | — | Logical identifier; validated/sanitized for paths and derived Git refs. |
 | `--root` | | `<dir>` | `.worktrees` | Parent directory for worktrees (relative to invocation cwd). |
 | `--path` | | `<path>` | derived | Exact worktree path override. Stays separate from the identifier. |
 | `--branch` | | `<ref>` | derived | Explicit branch name. Overrides the derived `worktree/<id>`. |
@@ -79,7 +82,11 @@ Everything after the first `--` is the child command argv, preserved literally.
 | `--no-setup` | | — | off | Skip the post-create setup script. |
 
 ### Identifier policy
-- `--name` given → sanitize and use as identifier (reject path separators, `..`, control chars, leading dots; trim/normalize).
+- `--name` given → normalize, validate, and use as identifier. Names are
+  rejected if they are empty after trimming, require rewriting, contain path
+  separators, `..`, control chars, leading dots, leading/trailing whitespace, or
+  any value that would make the derived `worktree/<identifier>` an invalid Git
+  branch name.
 - No `--name` → generate `<project>-<id>`, where `<project>` is the slugified
   basename of the repository root and `<id>` is the short key below
   (e.g. `wtr-0mq911v7nydf`). If the slug is empty, use just `<id>`.
@@ -97,7 +104,7 @@ Everything after the first `--` is the child command argv, preserved literally.
 
 ### Branch policy
 - `--name` present, no `--detached` → create/reuse branch `worktree/<identifier>`.
-- `--branch <ref>` → use that branch.
+- `--branch <ref>` → use that branch after validating it as a local branch ref.
 - No name and no branch → **detached** worktree.
 - `--detached` → force detached even with a name.
 - New branches are created from `--base` (default current `HEAD`).
@@ -105,6 +112,9 @@ Everything after the first `--` is the child command argv, preserved literally.
 ### Reuse and safety policy (brief, unchanged)
 - Reuse an existing **registered** worktree only if it matches the requested target.
 - Fail on a dirty existing worktree by default; `--allow-dirty` overrides.
+- Even with `--allow-dirty`, preparation must preserve user changes: copy steps
+  fail closed instead of overwriting an existing destination file with different
+  contents.
 - Fail if the target path exists but is not a matching git worktree.
 - Never remove worktrees implicitly. Preserve unrelated user work.
 
@@ -112,7 +122,7 @@ Everything after the first `--` is the child command argv, preserved literally.
 1. Resolve identifier, path, branch, base.
 2. Validate target against reuse/safety policy (abort on violation).
 3. `git worktree add` (with branch/base/detached as resolved).
-4. Copy configured `copy` entries (+ `--copy`) from the **source** worktree into the new worktree. Skipped by `--no-copy`.
+4. Copy configured `copy` entries (+ `--copy`) from the **source** worktree into the new worktree. Skipped by `--no-copy`. Copy matching excludes registered worktrees and runtime worktree roots (including the target path), rejects symlink/`..` escapes outside the repository, and fails rather than overwriting a different destination file.
 5. Run the setup command via `sh -c` with `current_dir` = new worktree, inheriting env. Skipped by `--no-setup`. **Non-zero exit aborts before the command runs.**
 6. Exec the command with `current_dir` = new worktree, argv passed literally.
 7. Exit with the child's exit code.
@@ -120,7 +130,7 @@ Everything after the first `--` is the child command argv, preserved literally.
 ### Config file: `.wtr.toml`
 Discovered at the git repository root of the invocation cwd. All fields optional.
 ```toml
-# Paths/globs copied from the source worktree into each new worktree.
+# Files/globs copied from the source worktree into each new worktree.
 copy = [".env", ".env.local", "config/secrets.local.yml"]
 
 # Shell command run inside the new worktree after copy, before the launched
@@ -135,9 +145,11 @@ file that lives in the repository. Running `wtr` in a repository therefore
 executes that repository's `setup` command — like a `Makefile` or an npm
 `postinstall`. v1 has no trust gate (unlike `direnv allow` / `mise trust`), so
 only run `wtr` in repositories you trust, or pass `--no-setup`/`--no-copy`.
-`copy` matches are confined to the repository: a pattern resolving outside it
-(via `..` or a symlink) is rejected. A trust mechanism is a candidate for a
-later version.
+`copy` matches are confined to ordinary source-repository files: a pattern
+resolving outside the repository (via `..` or a symlink) is rejected, and matches
+inside registered/runtime worktrees are ignored or rejected so worktree contents
+are not recursively copied into new worktrees. A trust mechanism is a candidate
+for a later version.
 
 ### Exit codes
 Following the `env`/`timeout` launcher convention, so a child's code is never
@@ -156,7 +168,7 @@ confused with wtr's own failure:
 wtr/
 ├── Cargo.toml
 ├── SPEC.md
-├── README.md                  (symlink/pointer to docs)
+├── README.md                  # user-facing usage and install guide
 ├── docs/
 │   ├── README.md
 │   └── decisions/ADR-001-rust-cli-stack.md
@@ -172,7 +184,8 @@ wtr/
 │   └── error.rs               # thiserror error types
 └── tests/
     ├── launch.rs              # core launch + argv passthrough + exit code
-    ├── identifier.rs          # name/short-id/path policy
+    ├── branch.rs              # name/short-id/path/branch/base policy
+    ├── exit_codes.rs          # child and wtr exit-code policy
     ├── reuse.rs               # reuse/dirty/non-worktree-path policy
     └── prepare.rs             # copy + setup script behavior
 ```
@@ -195,6 +208,10 @@ wtr/
   fallible runtime paths.
 - **Fail closed.** On any ambiguity (dirty, path-exists-not-worktree, failed
   copy/setup), abort before launching the child.
+- **Paths stay path-shaped.** Prefer `Path`/`PathBuf`/`OsStr`/`OsString` at
+  filesystem and process boundaries. UTF-8-only conversion is allowed only when
+  a dependency requires it and the resulting limitation is handled as a normal
+  `wtr` error, not a panic.
 - Standard `rustfmt` + `clippy` clean. Match Rust idioms; keep modules small and
   single-purpose. No speculative abstraction beyond the listed modules.
 
@@ -210,10 +227,18 @@ Integration-first, against **real** temporary git repositories (`assert_fs` /
 - **Argv passthrough:** child args that look like flags survive verbatim
   (e.g. `wtr -n x -- claude --permission-mode bypassPermissions`).
 - **Exit code:** child exit `0`, `1`, and an arbitrary non-zero are propagated exactly.
-- **Identifier:** `--name` sanitization (reject `/`, `..`, control chars); when no name, `<project>-<id>` is generated from the slugified repo-root basename plus the short id; the slug strips unsafe chars; the `<id>` portion is fixed-length and sorts lexicographically by creation time.
-- **Path/branch:** default `.worktrees/<id>`; `--root`; `--path` override; derived `worktree/<id>` branch; `--branch`; `--base`; `--detached` (incl. forcing detached with a name present).
-- **Reuse/safety:** reuse a matching worktree; dirty target fails; `--allow-dirty` reuses; path-exists-but-not-a-worktree fails.
-- **Prepare:** `copy` entries land in the new worktree; `--copy` appends; `--no-copy` skips; setup script runs with cwd = new worktree; **failing setup aborts and the child never runs**; `--no-setup` skips.
+- **Identifier:** `--name` normalization/validation rejects `/`, `..`, control
+  chars, leading dots, leading/trailing whitespace, and names that would derive
+  an invalid Git branch ref; when no name, `<project>-<id>` is generated from
+  the slugified repo-root basename plus the short id; the slug strips unsafe
+  chars; the `<id>` portion is fixed-length and sorts lexicographically by
+  creation time.
+- **Path/branch:** default `.worktrees/<id>`; `--root`; `--path` override; derived `worktree/<id>` branch; `--branch`; `--base`; `--detached` (incl. forcing detached with a name present); invalid explicit branch refs fail before `git worktree add`.
+- **Reuse/safety:** reuse a matching worktree; dirty target fails; `--allow-dirty` reuses without permitting copy overwrite of changed destination files; path-exists-but-not-a-worktree fails.
+- **Prepare:** `copy` entries land in the new worktree; `--copy` appends; `--no-copy` skips; copy rejects outside-repo escapes, excludes registered/runtime worktree directories, and refuses conflicting destination overwrites; setup script runs with cwd = new worktree; **failing setup aborts and the child never runs**; `--no-setup` skips.
+- **Runtime failures:** system-clock errors, non-UTF-8/path conversion limits,
+  non-executable child commands, and missing child commands are covered and map
+  to the documented exit-code policy.
 
 ### Verification gate
 A change is done only when: `cargo test` green, `cargo clippy` clean,
@@ -229,13 +254,17 @@ A change is done only when: `cargo test` green, `cargo clippy` clean,
 - Use the installed `git` CLI (honor user config, hooks, credentials).
 - Fail closed on dirty / conflicting / non-worktree targets.
 - Propagate the child's exit code exactly.
-- Validate and sanitize `--name` before using it in a path or branch.
+- Validate and sanitize `--name` before using it in a path or branch; validate
+  explicit and derived branch refs before invoking `git worktree add`.
 - Run copy + setup **before** the child; abort the launch if either fails.
-- Confine `copy` matches to the repository; reject any that resolve outside it.
+- Confine `copy` matches to source-repository files; reject any that resolve
+  outside it, exclude registered/runtime worktree directories, and fail before
+  overwriting a different existing destination file.
 
 ### Ask first
 - Removing or cleaning any worktree (no implicit removal in v1; cleanup deferred).
 - Overwriting a path that exists and is not a matching git worktree.
+- Any behavior that overwrites existing files in a reused worktree.
 - Any `--force`-style git operation.
 
 ### Never
@@ -244,6 +273,9 @@ A change is done only when: `cargo test` green, `cargo clippy` clean,
 - Remove or mutate unrelated user work, or the source worktree's tree/index
   (beyond creating the new worktree/branch).
 - Copy files outside the configured `copy` list + `--copy` flags.
+- Copy files from sibling/runtime worktree directories into a new worktree.
+- Overwrite dirty or user-created files during copy without an explicit future
+  force contract.
 - Be specific to Codex, Claude, or any single agent tool.
 
 ---

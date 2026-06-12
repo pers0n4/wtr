@@ -21,17 +21,17 @@ const TIME_WIDTH: usize = 9;
 const RAND_LEN: usize = 3;
 
 /// Generate a fresh time-sortable, path-friendly identifier (12 chars).
-pub fn generate() -> String {
+pub fn generate() -> anyhow::Result<String> {
     let ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .expect("system clock is before the Unix epoch")
+        .map_err(anyhow::Error::from)?
         .as_millis();
 
     let mut id = encode_time(ms);
     for _ in 0..RAND_LEN {
         id.push(B36[rand::random_range(0..36usize)] as char);
     }
-    id
+    Ok(id)
 }
 
 /// Encode `ms` as base36, zero-padded on the left to `TIME_WIDTH`. The width
@@ -46,7 +46,7 @@ fn encode_time(ms: u128) -> String {
         *slot = B36[(n % 36) as usize];
         n /= 36;
     }
-    String::from_utf8(buf.to_vec()).expect("base36 is valid ASCII")
+    buf.iter().map(|b| *b as char).collect()
 }
 
 /// Slugify a directory name into a path-safe prefix: lowercased, every
@@ -82,6 +82,8 @@ pub enum NameError {
     DotDot(String),
     #[error("name must not start with a dot: {0:?}")]
     LeadingDot(String),
+    #[error("name must not contain leading or trailing whitespace: {0:?}")]
+    Whitespace(String),
     #[error("name must not contain control characters: {0:?}")]
     Control(String),
 }
@@ -91,6 +93,9 @@ pub enum NameError {
 pub fn validate_name(name: &str) -> Result<(), NameError> {
     if name.is_empty() {
         return Err(NameError::Empty);
+    }
+    if name.trim() != name {
+        return Err(NameError::Whitespace(name.to_string()));
     }
     if name.contains('/') || name.contains('\\') {
         return Err(NameError::Separator(name.to_string()));
@@ -126,7 +131,7 @@ mod tests {
 
     #[test]
     fn generated_id_has_expected_shape() {
-        let id = generate();
+        let id = generate().unwrap();
         assert_eq!(id.len(), TIME_WIDTH + RAND_LEN);
         assert!(
             id.bytes()
@@ -137,7 +142,7 @@ mod tests {
 
     #[test]
     fn generated_ids_are_unique() {
-        assert_ne!(generate(), generate());
+        assert_ne!(generate().unwrap(), generate().unwrap());
     }
 
     #[test]
@@ -149,7 +154,9 @@ mod tests {
 
     #[test]
     fn rejects_unsafe_names() {
-        for name in ["", "a/b", "a\\b", "..", "../evil", ".hidden", "a\tb"] {
+        for name in [
+            "", "a/b", "a\\b", "..", "../evil", ".hidden", " x", "x ", "a\tb",
+        ] {
             assert!(validate_name(name).is_err(), "{name:?} should be rejected");
         }
     }

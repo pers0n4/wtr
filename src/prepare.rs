@@ -11,10 +11,11 @@ use std::process::Command;
 pub fn prepare(
     source_root: &Path,
     worktree: &Path,
+    excluded_worktrees: &[std::path::PathBuf],
     patterns: &[String],
     setup: Option<&str>,
 ) -> Result<()> {
-    copy_files(source_root, worktree, patterns)?;
+    copy_files(source_root, worktree, excluded_worktrees, patterns)?;
     if let Some(cmd) = setup {
         run_setup(worktree, cmd)?;
     }
@@ -26,12 +27,21 @@ pub fn prepare(
 /// are skipped silently — a configured file may legitimately be absent. A match
 /// that resolves outside the repository (e.g. via `..` or a symlink) is rejected,
 /// so a `.wtr.toml` cannot pull files in from elsewhere on the machine.
-fn copy_files(source_root: &Path, worktree: &Path, patterns: &[String]) -> Result<()> {
+fn copy_files(
+    source_root: &Path,
+    worktree: &Path,
+    excluded_worktrees: &[std::path::PathBuf],
+    patterns: &[String],
+) -> Result<()> {
     if patterns.is_empty() {
         return Ok(());
     }
     let root = std::fs::canonicalize(source_root)
         .with_context(|| format!("resolving {}", source_root.display()))?;
+    let excluded = excluded_worktrees
+        .iter()
+        .filter_map(|p| std::fs::canonicalize(p).ok())
+        .collect::<Vec<_>>();
 
     for pat in patterns {
         let full = source_root.join(pat);
@@ -47,6 +57,9 @@ fn copy_files(source_root: &Path, worktree: &Path, patterns: &[String]) -> Resul
 
             let src = std::fs::canonicalize(&src)
                 .with_context(|| format!("resolving {}", src.display()))?;
+            if excluded.iter().any(|p| src.starts_with(p)) {
+                continue;
+            }
             let rel = src.strip_prefix(&root).map_err(|_| {
                 anyhow::anyhow!(
                     "copy pattern {pat:?} matches {} outside the repository",
@@ -58,6 +71,20 @@ fn copy_files(source_root: &Path, worktree: &Path, patterns: &[String]) -> Resul
             if let Some(parent) = dest.parent() {
                 std::fs::create_dir_all(parent)
                     .with_context(|| format!("creating {}", parent.display()))?;
+            }
+            if dest.exists() {
+                let existing = std::fs::read(&dest)
+                    .with_context(|| format!("reading existing {}", dest.display()))?;
+                let incoming =
+                    std::fs::read(&src).with_context(|| format!("reading {}", src.display()))?;
+                if existing == incoming {
+                    continue;
+                }
+                bail!(
+                    "refusing to overwrite existing file {} with {}",
+                    dest.display(),
+                    src.display()
+                );
             }
             std::fs::copy(&src, &dest)
                 .with_context(|| format!("copying {} -> {}", src.display(), dest.display()))?;

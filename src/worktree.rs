@@ -1,6 +1,7 @@
 //! Worktree resolution: path/branch/base derivation and reuse/safety policy.
 
 use crate::identifier;
+use anyhow::Result;
 use std::path::{Path, PathBuf};
 
 /// A resolved worktree to create and run in.
@@ -37,7 +38,7 @@ pub struct Request<'a> {
 /// Branch policy: `detached` forces detached; otherwise an explicit `branch`
 /// wins; otherwise a name yields `worktree/<name>`; with neither name nor branch
 /// the worktree is detached.
-pub fn resolve(cwd: &Path, req: Request) -> Plan {
+pub fn resolve(cwd: &Path, req: Request) -> Result<Plan> {
     let Request {
         name,
         project,
@@ -50,7 +51,7 @@ pub fn resolve(cwd: &Path, req: Request) -> Plan {
 
     let id = match name {
         Some(n) => n.to_string(),
-        None => generated_id(project),
+        None => generated_id(project)?,
     };
 
     let path = path.unwrap_or_else(|| cwd.join(root).join(&id));
@@ -65,16 +66,16 @@ pub fn resolve(cwd: &Path, req: Request) -> Plan {
         None
     };
 
-    Plan { path, branch, base }
+    Ok(Plan { path, branch, base })
 }
 
 /// Build a generated identifier `<project>-<id>`, falling back to just `<id>`
 /// when the project name has no usable slug.
-fn generated_id(project: Option<&str>) -> String {
-    let id = identifier::generate();
+fn generated_id(project: Option<&str>) -> Result<String> {
+    let id = identifier::generate()?;
     match project.map(identifier::slug).filter(|s| !s.is_empty()) {
-        Some(prefix) => format!("{prefix}-{id}"),
-        None => id,
+        Some(prefix) => Ok(format!("{prefix}-{id}")),
+        None => Ok(id),
     }
 }
 
@@ -96,20 +97,20 @@ mod tests {
 
     #[test]
     fn generated_id_prefixes_project_slug() {
-        let id = generated_id(Some("My Proj"));
+        let id = generated_id(Some("My Proj")).unwrap();
         assert!(id.starts_with("my-proj-"), "got {id}");
         assert_eq!(id.strip_prefix("my-proj-").unwrap().len(), 12);
     }
 
     #[test]
     fn generated_id_without_usable_project_is_bare() {
-        assert_eq!(generated_id(Some("...")).len(), 12);
-        assert_eq!(generated_id(None).len(), 12);
+        assert_eq!(generated_id(Some("...")).unwrap().len(), 12);
+        assert_eq!(generated_id(None).unwrap().len(), 12);
     }
 
     #[test]
     fn name_derives_branch_and_default_path() {
-        let p = resolve(Path::new("/repo"), req(Some("fix-login")));
+        let p = resolve(Path::new("/repo"), req(Some("fix-login"))).unwrap();
         assert_eq!(p.path, PathBuf::from("/repo/.worktrees/fix-login"));
         assert_eq!(p.branch.as_deref(), Some("worktree/fix-login"));
     }
@@ -122,7 +123,8 @@ mod tests {
                 branch: Some("feature/x".to_string()),
                 ..req(Some("x"))
             },
-        );
+        )
+        .unwrap();
         assert_eq!(p.branch.as_deref(), Some("feature/x"));
     }
 
@@ -134,13 +136,14 @@ mod tests {
                 detached: true,
                 ..req(Some("x"))
             },
-        );
+        )
+        .unwrap();
         assert_eq!(p.branch, None);
     }
 
     #[test]
     fn no_name_no_branch_is_detached() {
-        let p = resolve(Path::new("/repo"), req(None));
+        let p = resolve(Path::new("/repo"), req(None)).unwrap();
         assert_eq!(p.branch, None);
         assert!(p.path.starts_with("/repo/.worktrees/"));
     }
@@ -154,7 +157,8 @@ mod tests {
                 base: Some("main".to_string()),
                 ..req(Some("x"))
             },
-        );
+        )
+        .unwrap();
         assert_eq!(p.path, PathBuf::from("/tmp/scratch"));
         assert_eq!(p.base.as_deref(), Some("main"));
     }

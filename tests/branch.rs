@@ -194,3 +194,31 @@ fn rejects_parent_directory_name() {
     wtr(repo.path(), &["-n", "../evil"]).assert().failure();
     assert!(!repo.path().join(".worktrees").exists());
 }
+
+#[test]
+fn rejects_name_with_leading_or_trailing_whitespace() {
+    let repo = init_repo();
+    wtr(repo.path(), &["-n", " x"]).assert().failure();
+    wtr(repo.path(), &["-n", "x "]).assert().failure();
+    assert!(!repo.path().join(".worktrees").exists());
+}
+
+#[test]
+fn rejects_names_that_would_make_invalid_git_branches() {
+    let repo = init_repo();
+    wtr(repo.path(), &["-n", "bad.lock"])
+        .assert()
+        .failure()
+        .stderr(predicates::str::contains("invalid worktree name"));
+    assert!(!repo.path().join(".worktrees").exists());
+}
+
+#[test]
+fn rejects_invalid_explicit_branch_before_creating_worktree() {
+    let repo = init_repo();
+    wtr(repo.path(), &["--branch", "bad..branch", "-n", "x"])
+        .assert()
+        .failure()
+        .stderr(predicates::str::contains("invalid branch"));
+    assert!(!repo.path().join(".worktrees").exists());
+}

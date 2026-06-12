@@ -45,7 +45,20 @@ pub fn launch(cli: &Cli) -> Result<i32> {
             base: cli.base.clone(),
             detached: cli.detached,
         },
-    );
+    )
+    .context("failed to resolve worktree plan")?;
+
+    if let Some(branch) = &plan.branch {
+        let branch_context = if cli.branch.is_some() {
+            format!("invalid branch {branch:?}")
+        } else {
+            format!(
+                "invalid worktree name {:?}",
+                cli.name.as_deref().unwrap_or_default()
+            )
+        };
+        git::validate_branch(&cwd, branch).with_context(|| branch_context)?;
+    }
 
     match decide(&cwd, &plan, cli.allow_dirty)? {
         Action::Create => git::worktree_add(&cwd, &plan)?,
@@ -65,7 +78,14 @@ pub fn launch(cli: &Cli) -> Result<i32> {
     } else {
         cli.setup.as_deref().or(cfg.setup.as_deref())
     };
-    prepare::prepare(&repo_root, &plan.path, &copy, setup)?;
+    let canonical_repo_root = std::fs::canonicalize(&repo_root)
+        .with_context(|| format!("cannot resolve {}", repo_root.display()))?;
+    let excluded_worktrees = git::list_worktrees(&cwd)?
+        .into_iter()
+        .map(|entry| entry.path)
+        .filter(|path| std::fs::canonicalize(path).is_ok_and(|p| p != canonical_repo_root))
+        .collect::<Vec<_>>();
+    prepare::prepare(&repo_root, &plan.path, &excluded_worktrees, &copy, setup)?;
 
     let status = match Command::new(program)
         .args(args)

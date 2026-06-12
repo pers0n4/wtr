@@ -101,7 +101,7 @@ wtr [options] -- <command> [args...]
 Optional, read from the repository root. Both fields are optional.
 
 ```toml
-# Untracked files copied from the main worktree into each new worktree.
+# Files/globs copied from the main worktree into each new worktree.
 copy = [".env", ".env.local"]
 
 # Command run inside the new worktree after copy, before the launched command.
@@ -117,7 +117,8 @@ command runs.
 > so running `wtr` there executes that repo's setup command — much like a
 > `Makefile` or npm `postinstall`. There is no trust gate yet, so only run `wtr`
 > in repositories you trust, or pass `--no-setup`/`--no-copy`. `copy` cannot
-> reach files outside the repository (`..`/symlink escapes are rejected).
+> reach files outside the repository (`..`/symlink escapes are rejected), and
+> worktree runtime directories are not valid copy sources.
 
 ## Exit codes
 

@@ -5,5 +5,8 @@
 # wtr runtime
 /.worktrees/
 
+# agent/tool state
+/.serena/
+
 # OS
 .DS_Store

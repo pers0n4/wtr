@@ -5,7 +5,7 @@ mod common;
 
 use assert_cmd::Command;
 use assert_fs::prelude::*;
-use common::init_repo;
+use common::{git, init_repo};
 
 #[test]
 fn detached_launch_passes_argv_verbatim_runs_in_worktree_and_mirrors_exit() {
@@ -57,4 +57,34 @@ fn propagates_nonzero_exit_code() {
         .args(["--", "sh", "-c", "exit 3"])
         .assert()
         .code(3);
+}
+
+#[cfg(unix)]
+#[test]
+fn unix_exec_replaces_wtr_before_running_child() {
+    let repo = init_repo();
+    let out = repo.child("parent.out");
+    repo.child("parent.sh")
+        .write_str("#!/bin/sh\nps -p \"$PPID\" -o comm= > \"$REC_OUT\"\n")
+        .unwrap();
+    git(repo.path(), &["add", "parent.sh"]);
+    git(repo.path(), &["commit", "-qm", "parent script"]);
+
+    Command::cargo_bin("wtr")
+        .unwrap()
+        .current_dir(repo.path())
+        .env("REC_OUT", out.path())
+        .args(["--", "sh", "parent.sh"])
+        .assert()
+        .success();
+
+    let parent_comm = std::fs::read_to_string(out.path()).unwrap();
+    let parent_name = std::path::Path::new(parent_comm.trim())
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(parent_comm.trim());
+    assert!(
+        parent_name != "wtr",
+        "child should not have wtr as its parent after exec, got {parent_comm:?}"
+    );
 }

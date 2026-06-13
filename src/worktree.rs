@@ -49,21 +49,19 @@ pub fn resolve(cwd: &Path, req: Request) -> Result<Plan> {
         detached,
     } = req;
 
-    let id = match name {
-        Some(n) => n.to_string(),
+    let path_id = match name {
+        Some(n) => named_id(project, n),
         None => generated_id(project)?,
     };
 
-    let path = path.unwrap_or_else(|| cwd.join(root).join(&id));
+    let path = path.unwrap_or_else(|| cwd.join(root).join(&path_id));
 
     let branch = if detached {
         None
     } else if branch.is_some() {
         branch
-    } else if name.is_some() {
-        Some(format!("worktree/{id}"))
     } else {
-        None
+        name.map(|n| format!("worktree/{n}"))
     };
 
     Ok(Plan { path, branch, base })
@@ -73,9 +71,13 @@ pub fn resolve(cwd: &Path, req: Request) -> Result<Plan> {
 /// when the project name has no usable slug.
 fn generated_id(project: Option<&str>) -> Result<String> {
     let id = identifier::generate()?;
+    Ok(named_id(project, &id))
+}
+
+fn named_id(project: Option<&str>, name: &str) -> String {
     match project.map(identifier::slug).filter(|s| !s.is_empty()) {
-        Some(prefix) => Ok(format!("{prefix}-{id}")),
-        None => Ok(id),
+        Some(prefix) => format!("{prefix}-{name}"),
+        None => name.to_string(),
     }
 }
 
@@ -110,8 +112,15 @@ mod tests {
 
     #[test]
     fn name_derives_branch_and_default_path() {
-        let p = resolve(Path::new("/repo"), req(Some("fix-login"))).unwrap();
-        assert_eq!(p.path, PathBuf::from("/repo/.worktrees/fix-login"));
+        let p = resolve(
+            Path::new("/repo"),
+            Request {
+                project: Some("my-repo"),
+                ..req(Some("fix-login"))
+            },
+        )
+        .unwrap();
+        assert_eq!(p.path, PathBuf::from("/repo/.worktrees/my-repo-fix-login"));
         assert_eq!(p.branch.as_deref(), Some("worktree/fix-login"));
     }
 

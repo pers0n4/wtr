@@ -5,7 +5,7 @@ mod common;
 
 use assert_cmd::Command;
 use assert_fs::prelude::*;
-use common::{git, init_repo};
+use common::{git, init_repo, named_worktree};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
@@ -37,7 +37,7 @@ fn copies_files_listed_in_config() {
         .assert()
         .success();
 
-    let copied = repo.path().join(".worktrees/x/.env");
+    let copied = named_worktree(repo.path(), "x").join(".env");
     assert_eq!(std::fs::read_to_string(copied).unwrap(), "SECRET=1\n");
 }
 
@@ -54,14 +54,14 @@ fn copy_flag_appends_and_no_copy_skips() {
         .args(["-n", "a", "--copy", "extra.txt", "--", "true"])
         .assert()
         .success();
-    assert!(repo.path().join(".worktrees/a/.env").exists());
-    assert!(repo.path().join(".worktrees/a/extra.txt").exists());
+    assert!(named_worktree(repo.path(), "a").join(".env").exists());
+    assert!(named_worktree(repo.path(), "a").join("extra.txt").exists());
 
     wtr(repo.path())
         .args(["-n", "b", "--no-copy", "--", "true"])
         .assert()
         .success();
-    assert!(!repo.path().join(".worktrees/b/.env").exists());
+    assert!(!named_worktree(repo.path(), "b").join(".env").exists());
 }
 
 #[test]
@@ -77,7 +77,7 @@ fn copy_does_not_overwrite_changed_file_when_reusing_dirty_worktree() {
         .assert()
         .success();
 
-    let copied = repo.path().join(".worktrees/x/.env");
+    let copied = named_worktree(repo.path(), "x").join(".env");
     std::fs::write(&copied, "DIRTY=1\n").unwrap();
 
     wtr(repo.path())
@@ -97,7 +97,11 @@ fn copy_globs_ignore_registered_worktree_matches() {
         .args(["-n", "x", "--", "true"])
         .assert()
         .success();
-    std::fs::write(repo.path().join(".worktrees/x/runtime.txt"), "runtime\n").unwrap();
+    std::fs::write(
+        named_worktree(repo.path(), "x").join("runtime.txt"),
+        "runtime\n",
+    )
+    .unwrap();
 
     repo.child(".wtr.toml")
         .write_str("copy = [\".worktrees/**/*.txt\"]\n")
@@ -108,7 +112,10 @@ fn copy_globs_ignore_registered_worktree_matches() {
         .assert()
         .success();
 
-    let nested_runtime = repo.path().join(".worktrees/y/.worktrees/x/runtime.txt");
+    let nested_runtime = named_worktree(repo.path(), "y")
+        .join(".worktrees")
+        .join(named_worktree(repo.path(), "x").file_name().unwrap())
+        .join("runtime.txt");
     assert!(
         !nested_runtime.exists(),
         "copy must not use registered worktree contents as sources"
@@ -130,7 +137,7 @@ fn copies_glob_matches_preserving_subdirectories() {
         .assert()
         .success();
 
-    let wt = repo.path().join(".worktrees/x");
+    let wt = named_worktree(repo.path(), "x");
     assert_eq!(
         std::fs::read_to_string(wt.join("secrets/a.env")).unwrap(),
         "A\n"
@@ -157,7 +164,7 @@ fn missing_copy_entry_is_skipped() {
         .args(["-n", "x", "--", "true"])
         .assert()
         .success();
-    assert!(!repo.path().join(".worktrees/x/.env").exists());
+    assert!(!named_worktree(repo.path(), "x").join(".env").exists());
 }
 
 #[test]
@@ -187,7 +194,7 @@ fn copy_pattern_escaping_the_repo_is_rejected() {
         .assert()
         .failure();
     assert!(!p.join(".worktrees/secret.txt").exists());
-    assert!(!p.join(".worktrees/x/secret.txt").exists());
+    assert!(!named_worktree(p, "x").join("secret.txt").exists());
 }
 
 #[test]
@@ -215,7 +222,7 @@ fn copy_following_a_symlink_outside_the_repo_is_rejected() {
         .args(["-n", "x", "--", "true"])
         .assert()
         .failure();
-    assert!(!p.join(".worktrees/x/link").exists());
+    assert!(!named_worktree(p, "x").join("link").exists());
 }
 
 #[test]
@@ -250,7 +257,7 @@ fn setup_runs_as_a_shell_command() {
         .assert()
         .success();
 
-    let marker = repo.path().join(".worktrees/x/marker.txt");
+    let marker = named_worktree(repo.path(), "x").join("marker.txt");
     assert_eq!(
         std::fs::read_to_string(marker).unwrap().trim(),
         "configured"
@@ -269,7 +276,7 @@ fn successful_setup_runs_in_worktree() {
         .args(["-n", "x", "--", "true"])
         .assert()
         .success();
-    assert!(repo.path().join(".worktrees/x/setup-ran").exists());
+    assert!(named_worktree(repo.path(), "x").join("setup-ran").exists());
 }
 
 #[test]
@@ -295,5 +302,5 @@ fn setup_flag_overrides_config() {
         .args(["-n", "x", "--setup", "./ok.sh", "--", "true"])
         .assert()
         .success();
-    assert!(repo.path().join(".worktrees/x/ran").exists());
+    assert!(named_worktree(repo.path(), "x").join("ran").exists());
 }

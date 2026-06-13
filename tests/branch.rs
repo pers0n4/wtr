@@ -5,7 +5,7 @@ mod common;
 
 use assert_cmd::Command;
 use assert_fs::prelude::*;
-use common::{git, git_stdout, init_repo};
+use common::{git, git_stdout, init_repo, named_worktree};
 use std::path::Path;
 
 /// Build a `wtr` invocation rooted at `repo` running `true` as the child.
@@ -26,8 +26,8 @@ fn named_launch_creates_derived_branch_and_default_path() {
     let repo = init_repo();
     wtr(repo.path(), &["-n", "fix-login"]).assert().success();
 
-    let wt = repo.path().join(".worktrees/fix-login");
-    assert!(wt.is_dir(), "default path .worktrees/<name>");
+    let wt = named_worktree(repo.path(), "fix-login");
+    assert!(wt.is_dir(), "default path .worktrees/<project>-<name>");
     assert_eq!(branch_of(&wt), "worktree/fix-login");
 }
 
@@ -38,7 +38,7 @@ fn explicit_branch_overrides_derived_name() {
         .assert()
         .success();
 
-    let wt = repo.path().join(".worktrees/fix-login");
+    let wt = named_worktree(repo.path(), "fix-login");
     assert_eq!(branch_of(&wt), "feature/x");
 }
 
@@ -49,7 +49,7 @@ fn detached_forces_detached_even_with_name() {
         .assert()
         .success();
 
-    let wt = repo.path().join(".worktrees/x");
+    let wt = named_worktree(repo.path(), "x");
     assert_eq!(branch_of(&wt), "HEAD", "detached worktree has no branch");
 }
 
@@ -68,7 +68,7 @@ fn base_ref_bases_branch_on_given_ref_not_current_head() {
         .assert()
         .success();
 
-    let wt = repo.path().join(".worktrees/x");
+    let wt = named_worktree(repo.path(), "x");
     assert_eq!(
         git_stdout(&wt, &["rev-parse", "HEAD"]),
         main_sha,
@@ -83,7 +83,11 @@ fn root_option_changes_parent_directory() {
         .assert()
         .success();
 
-    assert!(repo.path().join(".branches/x").is_dir());
+    let wt = named_worktree(repo.path(), "x")
+        .strip_prefix(repo.path().join(".worktrees"))
+        .unwrap()
+        .to_path_buf();
+    assert!(repo.path().join(".branches").join(wt).is_dir());
 }
 
 #[test]
@@ -110,7 +114,7 @@ fn reuses_an_existing_branch_for_a_new_worktree() {
 
     wtr(repo.path(), &["-n", "x"]).assert().success();
 
-    let wt = repo.path().join(".worktrees/x");
+    let wt = named_worktree(repo.path(), "x");
     assert!(wt.is_dir());
     assert_eq!(branch_of(&wt), "worktree/x");
 }
@@ -118,7 +122,7 @@ fn reuses_an_existing_branch_for_a_new_worktree() {
 #[test]
 fn branch_already_checked_out_elsewhere_fails() {
     let repo = init_repo();
-    wtr(repo.path(), &["-n", "x"]).assert().success(); // worktree/x at .worktrees/x
+    wtr(repo.path(), &["-n", "x"]).assert().success();
 
     // Same branch requested at a different path — git refuses to check a branch
     // out twice; wtr must surface that as a failure, not silently misbehave.

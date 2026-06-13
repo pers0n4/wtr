@@ -69,10 +69,10 @@ wtr [options] -- <command> [args...]
 
 | Option | Description |
 |--------|-------------|
-| `-n, --name <name>` | Logical name; used as the identifier and `worktree/<name>` branch. |
+| `-n, --name <name>` | Logical name; used for the `{project}-{name}` directory and `worktree/<name>` branch. |
 | `--root <dir>` | Parent directory for the worktree (default `.worktrees`). |
-| `--path <path>` | Exact worktree path, overriding `<root>/<id>`. |
-| `--branch <ref>` | Branch to create, overriding the derived `worktree/<id>`. |
+| `--path <path>` | Exact worktree path, overriding the derived path. |
+| `--branch <ref>` | Branch to create, overriding the derived `worktree/<name>`. |
 | `--base <ref>` | Base ref for a new branch (default current `HEAD`). |
 | `--detached` | Force a detached worktree even with a name. |
 | `--allow-dirty` | Reuse a matching worktree that has uncommitted changes. |
@@ -83,7 +83,8 @@ wtr [options] -- <command> [args...]
 
 ### Identifier and branch
 
-- With `--name`, the worktree is `.worktrees/<name>` on branch `worktree/<name>`.
+- With `--name`, the worktree is `.worktrees/<project>-<name>` on branch
+  `worktree/<name>`.
 - Without `--name`, the identifier is `<project>-<id>` (the repository's slugified
   basename plus a short time-sortable key, e.g. `wtr-0mq911v7nydf`), and the
   worktree is detached.

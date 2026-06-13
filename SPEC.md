@@ -46,7 +46,7 @@ for v1 — see [Future](#future-out-of-scope-for-v1).
 
 ### Success criteria (acceptance)
 1. `wtr -- codex` creates a detached worktree under `.worktrees/<project>-<id>` and runs `codex` inside it.
-2. `wtr -n fix-login -- claude --permission-mode bypassPermissions` creates branch `worktree/fix-login`, runs `claude` with `--permission-mode bypassPermissions` passed through **verbatim**.
+2. `wtr -n fix-login -- claude --permission-mode bypassPermissions` creates worktree `.worktrees/<project>-fix-login` on branch `worktree/fix-login`, then runs `claude` with `--permission-mode bypassPermissions` passed through **verbatim**.
 3. `wtr` exits with the child command's exact exit code.
 4. Argv after `--` is never reinterpreted, never passed through a shell.
 5. A dirty existing target fails by default; `--allow-dirty` permits reuse
@@ -72,7 +72,7 @@ Everything after the first `--` is the child command argv, preserved literally.
 | `--name` | `-n` | `<name>` | — | Logical identifier; validated/sanitized for paths and derived Git refs. |
 | `--root` | | `<dir>` | `.worktrees` | Parent directory for worktrees (relative to invocation cwd). |
 | `--path` | | `<path>` | derived | Exact worktree path override. Stays separate from the identifier. |
-| `--branch` | | `<ref>` | derived | Explicit branch name. Overrides the derived `worktree/<id>`. |
+| `--branch` | | `<ref>` | derived | Explicit branch name. Overrides the derived `worktree/<name>`. |
 | `--base` | | `<ref>` | current `HEAD` | Base ref for a newly created branch. |
 | `--detached` | | — | off | Force a detached worktree even when a name is present. |
 | `--allow-dirty` | | — | off | Permit reuse of a dirty matching worktree. |
@@ -85,7 +85,7 @@ Everything after the first `--` is the child command argv, preserved literally.
 - `--name` given → normalize, validate, and use as identifier. Names are
   rejected if they are empty after trimming, require rewriting, contain path
   separators, `..`, control chars, leading dots, leading/trailing whitespace, or
-  any value that would make the derived `worktree/<identifier>` an invalid Git
+  any value that would make the derived `worktree/<name>` an invalid Git
   branch name.
 - No `--name` → generate `<project>-<id>`, where `<project>` is the slugified
   basename of the repository root and `<id>` is the short key below
@@ -99,11 +99,14 @@ Everything after the first `--` is the child command argv, preserved literally.
   which follows the prefix.
 
 ### Path policy
-- Default: `<invocation cwd>/<root>/<identifier>` (root defaults to `.worktrees`).
-- `--path` overrides the full path; identifier is still used for branch naming.
+- No `--name`: `<invocation cwd>/<root>/<project>-<id>` when the repository
+  basename has a usable slug, otherwise `<invocation cwd>/<root>/<id>`.
+- With `--name`: `<invocation cwd>/<root>/<project>-<name>` when the repository
+  basename has a usable slug, otherwise `<invocation cwd>/<root>/<name>`.
+- `--path` overrides the full path; name/identifier is still used for branch naming.
 
 ### Branch policy
-- `--name` present, no `--detached` → create/reuse branch `worktree/<identifier>`.
+- `--name` present, no `--detached` → create/reuse branch `worktree/<name>`.
 - `--branch <ref>` → use that branch after validating it as a local branch ref.
 - No name and no branch → **detached** worktree.
 - `--detached` → force detached even with a name.
@@ -124,8 +127,14 @@ Everything after the first `--` is the child command argv, preserved literally.
 3. `git worktree add` (with branch/base/detached as resolved).
 4. Copy configured `copy` entries (+ `--copy`) from the **source** worktree into the new worktree. Skipped by `--no-copy`. Copy matching excludes registered worktrees and runtime worktree roots (including the target path), rejects symlink/`..` escapes outside the repository, and fails rather than overwriting a different destination file.
 5. Run the setup command via `sh -c` with `current_dir` = new worktree, inheriting env. Skipped by `--no-setup`. **Non-zero exit aborts before the command runs.**
-6. Exec the command with `current_dir` = new worktree, argv passed literally.
-7. Exit with the child's exit code.
+6. Run the command with `current_dir` = new worktree, argv passed literally. On
+   Unix, `wtr` must `exec` the command so the child replaces the `wtr` process
+   instead of running underneath a waiting `wtr` parent. On non-Unix platforms,
+   use the closest `Command::status` equivalent and mirror the child's exit
+   code.
+7. Exit with the child's exit code. On Unix this happens because the process has
+   become the child command; if `exec` itself fails, `wtr` reports the launch
+   failure using the documented launcher exit codes.
 
 ### Config file: `.wtr.toml`
 Discovered at the git repository root of the invocation cwd. All fields optional.
@@ -154,7 +163,10 @@ for a later version.
 ### Exit codes
 Following the `env`/`timeout` launcher convention, so a child's code is never
 confused with wtr's own failure:
-- A launched child's exit code is propagated exactly (signal death → `128 + signo`).
+- A launched child's exit code is propagated exactly. On Unix, the launched
+  command replaces the `wtr` process with `exec`, so signal/exit handling is the
+  operating system's normal handling for that command. On non-Unix platforms,
+  `wtr` waits for the child and mirrors its exit status.
 - `125` — wtr failed around launch (usage, git failure, dirty target, invalid
   name, failed copy, non-zero setup). Setup/copy failures never run the child.
 - `126` — the child command was found but is not executable.
@@ -201,7 +213,9 @@ wtr/
 - **Argv is sacred.** Child command is a literal `Vec<OsString>`, never a shell
   string, never reconstructed. Use `clap`'s trailing-vararg capture.
 - **Explicit process control.** `std::process::Command` with explicit
-  `current_dir` for every git call and the child. No implicit cwd.
+  `current_dir` for every git call and the child. On Unix, launch the child with
+  `CommandExt::exec` so terminal/process detectors see the real command (for
+  example `codex`) rather than `wtr`. No implicit cwd.
 - **Git through the CLI.** Shell out to the installed `git`; no libgit2 in v1.
 - **Errors:** `thiserror` typed errors in library modules; `anyhow` only at the
   `main.rs` boundary for context + exit-code mapping. No `unwrap`/`expect` on
@@ -226,6 +240,8 @@ Integration-first, against **real** temporary git repositories (`assert_fs` /
 ### Must-cover matrix
 - **Argv passthrough:** child args that look like flags survive verbatim
   (e.g. `wtr -n x -- claude --permission-mode bypassPermissions`).
+- **Process identity:** on Unix, the launched command replaces `wtr`, so a
+  child shell or agent is not parented by a still-running `wtr` process.
 - **Exit code:** child exit `0`, `1`, and an arbitrary non-zero are propagated exactly.
 - **Identifier:** `--name` normalization/validation rejects `/`, `..`, control
   chars, leading dots, leading/trailing whitespace, and names that would derive
@@ -233,7 +249,11 @@ Integration-first, against **real** temporary git repositories (`assert_fs` /
   the slugified repo-root basename plus the short id; the slug strips unsafe
   chars; the `<id>` portion is fixed-length and sorts lexicographically by
   creation time.
-- **Path/branch:** default `.worktrees/<id>`; `--root`; `--path` override; derived `worktree/<id>` branch; `--branch`; `--base`; `--detached` (incl. forcing detached with a name present); invalid explicit branch refs fail before `git worktree add`.
+- **Path/branch:** unnamed default `.worktrees/<project>-<id>`; named default
+  `.worktrees/<project>-<name>`; `--root`; `--path` override; derived
+  `worktree/<name>` branch; `--branch`; `--base`; `--detached` (incl. forcing
+  detached with a name present); invalid explicit branch refs fail before
+  `git worktree add`.
 - **Reuse/safety:** reuse a matching worktree; dirty target fails; `--allow-dirty` reuses without permitting copy overwrite of changed destination files; path-exists-but-not-a-worktree fails.
 - **Prepare:** `copy` entries land in the new worktree; `--copy` appends; `--no-copy` skips; copy rejects outside-repo escapes, excludes registered/runtime worktree directories, and refuses conflicting destination overwrites; setup script runs with cwd = new worktree; **failing setup aborts and the child never runs**; `--no-setup` skips.
 - **Runtime failures:** system-clock errors, non-UTF-8/path conversion limits,
@@ -249,7 +269,8 @@ A change is done only when: `cargo test` green, `cargo clippy` clean,
 ## 6. Boundaries
 
 ### Always
-- Pass child argv through literally; exec via `std::process::Command`, never a shell.
+- Pass child argv through literally; use Unix process replacement for launch,
+  never a shell.
 - Set `current_dir` explicitly for git calls and the child.
 - Use the installed `git` CLI (honor user config, hooks, credentials).
 - Fail closed on dirty / conflicting / non-worktree targets.

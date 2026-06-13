@@ -2,6 +2,7 @@
 //! the child's exit code. Copy/setup land in Phase 4.
 
 use anyhow::{Context, Result, bail};
+use std::ffi::{OsStr, OsString};
 use std::path::Path;
 use std::process::Command;
 
@@ -87,35 +88,34 @@ pub fn launch(cli: &Cli) -> Result<i32> {
         .collect::<Vec<_>>();
     prepare::prepare(&repo_root, &plan.path, &excluded_worktrees, &copy, setup)?;
 
-    let status = match Command::new(program)
-        .args(args)
-        .current_dir(&plan.path)
-        .status()
-    {
+    Ok(run_child(program, args, &plan.path))
+}
+
+#[cfg(unix)]
+fn run_child(program: &OsStr, args: &[OsString], cwd: &Path) -> i32 {
+    use std::os::unix::process::CommandExt;
+
+    let e = Command::new(program).args(args).current_dir(cwd).exec();
+    eprintln!("wtr: failed to launch {}: {e}", program.to_string_lossy());
+    error::spawn_exit_code(e.kind())
+}
+
+#[cfg(not(unix))]
+fn run_child(program: &OsStr, args: &[OsString], cwd: &Path) -> i32 {
+    let status = match Command::new(program).args(args).current_dir(cwd).status() {
         Ok(status) => status,
         Err(e) => {
             eprintln!("wtr: failed to launch {}: {e}", program.to_string_lossy());
-            return Ok(error::spawn_exit_code(e.kind()));
+            return error::spawn_exit_code(e.kind());
         }
     };
 
-    Ok(exit_code(status))
+    exit_code(status)
 }
 
-/// The exit code to propagate for a finished child: its own code, or
-/// `128 + signal` when it was terminated by a signal (the shell convention).
+#[cfg(not(unix))]
 fn exit_code(status: std::process::ExitStatus) -> i32 {
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::ExitStatusExt;
-        status
-            .code()
-            .unwrap_or_else(|| 128 + status.signal().unwrap_or(0))
-    }
-    #[cfg(not(unix))]
-    {
-        status.code().unwrap_or(error::WTR_ERROR)
-    }
+    status.code().unwrap_or(error::WTR_ERROR)
 }
 
 /// Decide whether to create the worktree or reuse an existing one, failing

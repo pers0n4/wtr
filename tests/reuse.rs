@@ -5,7 +5,7 @@
 mod common;
 
 use assert_cmd::Command;
-use common::init_repo;
+use common::{init_repo, named_worktree};
 use std::path::Path;
 
 /// Build a `wtr` invocation rooted at `repo` running `true` as the child.
@@ -26,7 +26,7 @@ fn reuses_matching_clean_worktree() {
     // `git worktree add` on the existing path would fail, so success here
     // proves the reuse path was taken.)
     wtr(repo.path(), &["-n", "x"]).assert().success();
-    assert!(repo.path().join(".worktrees/x").is_dir());
+    assert!(named_worktree(repo.path(), "x").is_dir());
 }
 
 #[test]
@@ -35,16 +35,16 @@ fn dirty_worktree_fails_without_allow_dirty() {
     wtr(repo.path(), &["-n", "x"]).assert().success();
 
     // Dirty the worktree with an untracked file.
-    std::fs::write(repo.path().join(".worktrees/x/dirty.txt"), "wip").unwrap();
+    std::fs::write(named_worktree(repo.path(), "x").join("dirty.txt"), "wip").unwrap();
 
     wtr(repo.path(), &["-n", "x"]).assert().failure();
 
     // The worktree is untouched and reusable with the explicit opt-in.
-    assert!(repo.path().join(".worktrees/x/dirty.txt").exists());
+    assert!(named_worktree(repo.path(), "x").join("dirty.txt").exists());
     wtr(repo.path(), &["-n", "x", "--allow-dirty"])
         .assert()
         .success();
-    assert!(repo.path().join(".worktrees/x").is_dir());
+    assert!(named_worktree(repo.path(), "x").is_dir());
 }
 
 #[test]
@@ -61,8 +61,12 @@ fn reuse_with_branch_mismatch_fails() {
 #[test]
 fn path_that_is_not_a_worktree_fails() {
     let repo = init_repo();
-    std::fs::create_dir_all(repo.path().join(".worktrees/x")).unwrap();
-    std::fs::write(repo.path().join(".worktrees/x/file.txt"), "not a worktree").unwrap();
+    std::fs::create_dir_all(named_worktree(repo.path(), "x")).unwrap();
+    std::fs::write(
+        named_worktree(repo.path(), "x").join("file.txt"),
+        "not a worktree",
+    )
+    .unwrap();
 
     wtr(repo.path(), &["-n", "x"]).assert().failure();
 }

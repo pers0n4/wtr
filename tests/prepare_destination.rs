@@ -5,7 +5,7 @@ mod common;
 
 use assert_cmd::Command;
 use assert_fs::prelude::*;
-use common::init_repo;
+use common::{init_repo, named_worktree};
 use std::path::Path;
 
 fn wtr(repo: &Path) -> Command {
@@ -28,7 +28,7 @@ fn copy_does_not_follow_destination_symlink_outside_worktree() {
         .assert()
         .success();
 
-    let copied = repo.path().join(".worktrees/x/.env");
+    let copied = named_worktree(repo.path(), "x").join(".env");
     std::fs::remove_file(&copied).unwrap();
     let outside = repo.path().join(".outside-target.env");
     std::os::unix::fs::symlink(&outside, &copied).unwrap();

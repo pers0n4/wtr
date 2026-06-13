@@ -16,11 +16,11 @@ pub struct Cli {
     #[arg(long, default_value = ".worktrees")]
     pub root: PathBuf,
 
-    /// Exact worktree path, overriding `<root>/<id>`.
+    /// Exact worktree path, overriding the derived path.
     #[arg(long)]
     pub path: Option<PathBuf>,
 
-    /// Branch to create, overriding the derived `worktree/<id>`.
+    /// Branch to create, overriding the derived `worktree/<name>`.
     #[arg(long)]
     pub branch: Option<String>,
 

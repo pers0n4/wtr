@@ -12,6 +12,10 @@ pub struct Cli {
     #[arg(short = 'n', long)]
     pub name: Option<String>,
 
+    /// Logical name shorthand; equivalent to `--name <NAME>`.
+    #[arg(value_name = "NAME", conflicts_with = "name")]
+    pub positional_name: Option<String>,
+
     /// Parent directory for the generated worktree path.
     #[arg(long, default_value = ".worktrees")]
     pub root: PathBuf,

@@ -32,6 +32,24 @@ fn named_launch_creates_derived_branch_and_default_path() {
 }
 
 #[test]
+fn positional_name_is_shorthand_for_name_option() {
+    let repo = init_repo();
+    wtr(repo.path(), &["fix-login"]).assert().success();
+
+    let wt = named_worktree(repo.path(), "fix-login");
+    assert!(wt.is_dir(), "positional name derives the default path");
+    assert_eq!(branch_of(&wt), "worktree/fix-login");
+}
+
+#[test]
+fn positional_name_conflicts_with_name_option() {
+    let repo = init_repo();
+    wtr(repo.path(), &["fix-login", "-n", "other"])
+        .assert()
+        .failure();
+}
+
+#[test]
 fn explicit_branch_overrides_derived_name() {
     let repo = init_repo();
     wtr(repo.path(), &["--branch", "feature/x", "-n", "fix-login"])

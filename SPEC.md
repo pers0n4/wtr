@@ -46,7 +46,7 @@ for v1 — see [Future](#future-out-of-scope-for-v1).
 
 ### Success criteria (acceptance)
 1. `wtr -- codex` creates a detached worktree under `.worktrees/<project>-<id>` and runs `codex` inside it.
-2. `wtr -n fix-login -- claude --permission-mode bypassPermissions` creates worktree `.worktrees/<project>-fix-login` on branch `worktree/fix-login`, then runs `claude` with `--permission-mode bypassPermissions` passed through **verbatim**.
+2. `wtr fix-login -- claude --permission-mode bypassPermissions` creates worktree `.worktrees/<project>-fix-login` on branch `worktree/fix-login`, then runs `claude` with `--permission-mode bypassPermissions` passed through **verbatim**.
 3. `wtr` exits with the child command's exact exit code.
 4. Argv after `--` is never reinterpreted, never passed through a shell.
 5. A dirty existing target fails by default; `--allow-dirty` permits reuse
@@ -61,7 +61,7 @@ for v1 — see [Future](#future-out-of-scope-for-v1).
 
 ### Invocation shape
 ```
-wtr [worktree options] -- <command> [args...]
+wtr [worktree options] [name] -- <command> [args...]
 ```
 Everything after the first `--` is the child command argv, preserved literally.
 
@@ -69,6 +69,7 @@ Everything after the first `--` is the child command argv, preserved literally.
 
 | Flag | Short | Arg | Default | Meaning |
 |------|-------|-----|---------|---------|
+| positional | | `[name]` | — | Shorthand logical identifier, equivalent to `--name <name>`. |
 | `--name` | `-n` | `<name>` | — | Logical identifier; validated/sanitized for paths and derived Git refs. |
 | `--root` | | `<dir>` | `.worktrees` | Parent directory for worktrees (relative to invocation cwd). |
 | `--path` | | `<path>` | derived | Exact worktree path override. Stays separate from the identifier. |
@@ -82,7 +83,8 @@ Everything after the first `--` is the child command argv, preserved literally.
 | `--no-setup` | | — | off | Skip the post-create setup script. |
 
 ### Identifier policy
-- `--name` given → normalize, validate, and use as identifier. Names are
+- `[name]` or `--name` given → normalize, validate, and use as identifier.
+  They are mutually exclusive. Names are
   rejected if they are empty after trimming, require rewriting, contain path
   separators, `..`, control chars, leading dots, leading/trailing whitespace, or
   any value that would make the derived `worktree/<name>` an invalid Git

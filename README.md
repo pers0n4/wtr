@@ -7,7 +7,7 @@ policy instead of each reinventing its own.
 
 ```bash
 wtr -- codex
-wtr -n fix-auth -- claude --permission-mode bypassPermissions
+wtr fix-auth -- claude --permission-mode bypassPermissions
 wtr --root .. --branch feature/search -- codex
 wtr --detached -- opencode
 ```
@@ -64,12 +64,12 @@ Run `wtr --help` to confirm the install.
 ## Usage
 
 ```
-wtr [options] -- <command> [args...]
+wtr [options] [name] -- <command> [args...]
 ```
 
 | Option | Description |
 |--------|-------------|
-| `-n, --name <name>` | Logical name; used for the `{project}-{name}` directory and `worktree/<name>` branch. |
+| `[name]`, `-n, --name <name>` | Logical name; used for the `{project}-{name}` directory and `worktree/<name>` branch. |
 | `--root <dir>` | Parent directory for the worktree (default `.worktrees`). |
 | `--path <path>` | Exact worktree path, overriding the derived path. |
 | `--branch <ref>` | Branch to create, overriding the derived `worktree/<name>`. |
@@ -83,8 +83,8 @@ wtr [options] -- <command> [args...]
 
 ### Identifier and branch
 
-- With `--name`, the worktree is `.worktrees/<project>-<name>` on branch
-  `worktree/<name>`.
+- With `[name]` or `--name`, the worktree is `.worktrees/<project>-<name>` on
+  branch `worktree/<name>`.
 - Without `--name`, the identifier is `<project>-<id>` (the repository's slugified
   basename plus a short time-sortable key, e.g. `wtr-0mq911v7nydf`), and the
   worktree is detached.

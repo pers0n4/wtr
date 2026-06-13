@@ -28,8 +28,9 @@ pub fn launch(cli: &Cli) -> Result<i32> {
 
     let cwd = std::env::current_dir().context("cannot determine current directory")?;
     let repo_root = git::repo_root(&cwd)?;
+    let name = cli.name.as_deref().or(cli.positional_name.as_deref());
 
-    if let Some(name) = &cli.name {
+    if let Some(name) = name {
         identifier::validate_name(name)
             .with_context(|| format!("invalid worktree name {name:?}"))?;
     }
@@ -38,7 +39,7 @@ pub fn launch(cli: &Cli) -> Result<i32> {
     let plan = worktree::resolve(
         &cwd,
         worktree::Request {
-            name: cli.name.as_deref(),
+            name,
             project,
             root: &cli.root,
             path: cli.path.clone(),
@@ -53,10 +54,7 @@ pub fn launch(cli: &Cli) -> Result<i32> {
         let branch_context = if cli.branch.is_some() {
             format!("invalid branch {branch:?}")
         } else {
-            format!(
-                "invalid worktree name {:?}",
-                cli.name.as_deref().unwrap_or_default()
-            )
+            format!("invalid worktree name {:?}", name.unwrap_or_default())
         };
         git::validate_branch(&cwd, branch).with_context(|| branch_context)?;
     }
